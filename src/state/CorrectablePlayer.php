@@ -9,6 +9,8 @@ interface CorrectablePlayer extends PlayerView{
 
 	public function setFallDistance(float $distance) : void;
 
+	public function restoreFallDamage(float $distance) : ?float;
+
 	public function teleport(Position $position) : bool;
 
 	public function resyncMovement(Position $position) : void;

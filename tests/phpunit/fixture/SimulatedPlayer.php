@@ -6,6 +6,7 @@ namespace cairn\tests\fixture;
 
 use pocketmine\entity\effect\EffectManager;
 use pocketmine\entity\EntitySizeInfo;
+use pocketmine\event\entity\EntityDamageEvent;
 use pocketmine\inventory\ArmorInventory;
 use pocketmine\item\Item;
 use pocketmine\item\ItemIdentifier;
@@ -25,6 +26,8 @@ final class SimulatedPlayer extends Player{
 	public ?Vector3 $destination = null;
 	/** @var (\Closure(Vector3) : bool)|null */
 	public ?\Closure $onTeleport = null;
+	/** @var (\Closure(EntityDamageEvent) : void)|null */
+	public ?\Closure $onAttack = null;
 	public ?string $kickReason = null;
 	public ?Server $testServer = null;
 	public bool $creative = false;
@@ -49,6 +52,14 @@ final class SimulatedPlayer extends Player{
 				return new Item(new ItemIdentifier(123), "Fixture boots");
 			}
 		};
+	}
+
+	public function attack(EntityDamageEvent $source) : void{
+		if($this->onAttack !== null){
+			($this->onAttack)($source);
+		}else{
+			parent::attack($source);
+		}
 	}
 
 	public function getAllowFlight() : bool{

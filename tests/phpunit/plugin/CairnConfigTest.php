@@ -10,6 +10,16 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 final class CairnConfigTest extends TestCase{
+	public function testFallDamageRestorationRequiresExplicitOptInOnUpgrade() : void{
+		$data = Environment::settings();
+		self::assertTrue(CairnConfig::fromArray($data)->restoreFallDamage);
+		unset($data["restore-fall-damage"]);
+		self::assertFalse(CairnConfig::fromArray($data)->restoreFallDamage);
+		$data["restore-fall-damage"] = "true";
+		$this->expectException(\InvalidArgumentException::class);
+		CairnConfig::fromArray($data);
+	}
+
 	public function testNoFallBSettings() : void{
 		$data = Environment::settings();
 		/** @var array<string, array<string, mixed>> $checks */

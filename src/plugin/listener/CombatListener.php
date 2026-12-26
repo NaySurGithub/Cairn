@@ -16,7 +16,10 @@ use pocketmine\event\entity\EntityMotionEvent;
 use pocketmine\event\Listener;
 use pocketmine\math\Vector3;
 use pocketmine\player\Player;
+use function constant;
+use function defined;
 use function hrtime;
+use function is_int;
 
 final class CombatListener implements Listener{
 	private CombatProcessor $processor;
@@ -58,6 +61,14 @@ final class CombatListener implements Listener{
 	 * @priority MONITOR
 	 */
 	public function onDamage(EntityDamageByEntityEvent $event) : void{
+		//a successful smash spends the attacker's fall distance
+		if($event->getCause() === EntityDamageEvent::CAUSE_ENTITY_ATTACK && defined(EntityDamageEvent::class . "::MODIFIER_MACE_SMASH")){
+			$modifier = constant(EntityDamageEvent::class . "::MODIFIER_MACE_SMASH");
+			if(is_int($modifier) && $event->getModifier($modifier) > 0.0 && ($attacker = $event->getDamager()) instanceof Player){
+				$this->sessions->get($attacker)?->getFallObservation()?->reset();
+			}
+		}
+
 		$victim = $event->getEntity();
 		if($victim instanceof Player && $event->getKnockBack() > 0.0 &&
 			($event->getCause() === EntityDamageEvent::CAUSE_ENTITY_ATTACK || $event->getCause() === EntityDamageEvent::CAUSE_PROJECTILE)){

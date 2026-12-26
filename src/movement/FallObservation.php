@@ -20,6 +20,7 @@ use cairn\state\Size;
 use pocketmine\math\AxisAlignedBB;
 use function abs;
 use function floor;
+use function is_finite;
 use function max;
 use function min;
 
@@ -46,20 +47,24 @@ final class FallObservation{
 	}
 
 	public function damage(PlayerView $player, float $amount, bool $cancelled) : void{
-		if($this->pending === null || !$player->isOnGround()){
+		if($this->pending === null || !$player->isOnGround() || $cancelled || !is_finite($amount) || $amount <= 0.0){
+			$this->reset();
 			return;
 		}
 		[$input] = $this->pending;
 		$feet = $player->getPosition();
 		if($this->previous !== null && $this->previous->world === $feet->world && $this->previous->y > $feet->y &&
 			$player->getOffsetPosition($feet)->distanceSquared($input->position) <= 0.0001){
-			$damage = new FallDamage($input->tick, $amount, $cancelled);
+			$damage = new FallDamage($input->tick, $amount);
 			$this->collision?->recordDamage($damage);
 			$this->motion?->recordDamage($damage);
+		}else{
+			//an unattributed fall event must never be followed by a second damage attempt
+			$this->reset();
 		}
 	}
 
-	/** @return array{string, string}|null */
+	/** @return array{string, string, ?float}|null */
 	public function input(PlayerView $player, LatencyTracker $latency, Input $input, int $nowNs, bool $eligible) : ?array{
 		$queue = $latency->getTransactions();
 		$state = $queue->getConfirmed();
@@ -115,8 +120,8 @@ final class FallObservation{
 		$collision = $this->collision?->recordMovement($movement) ?? false;
 		$motion = $this->motion?->recordMovement($movement) ?? false;
 		return match(true){
-			$collision => [NoFallCheck::NAME, $this->collision->getMeasurement()],
-			$motion => [NoFallMotionCheck::NAME, $this->motion->getMeasurement()],
+			$collision => [NoFallCheck::NAME, $this->collision->getMeasurement(), $this->collision->getUnreportedDrop()],
+			$motion => [NoFallMotionCheck::NAME, $this->motion->getMeasurement(), $this->motion->getUnreportedDrop()],
 			default => null
 		};
 	}

@@ -10,6 +10,7 @@ use cairn\state\Position;
 use cairn\state\Size;
 use pocketmine\entity\effect\VanillaEffects;
 use pocketmine\entity\Living;
+use pocketmine\event\entity\EntityDamageEvent;
 use pocketmine\inventory\ArmorInventory;
 use pocketmine\item\enchantment\VanillaEnchantments;
 use pocketmine\math\Vector3;
@@ -17,6 +18,8 @@ use pocketmine\network\mcpe\NetworkSession;
 use pocketmine\network\mcpe\protocol\MovePlayerPacket;
 use pocketmine\player\Player;
 use pocketmine\world\Position as ServerPosition;
+use function ceil;
+use function is_finite;
 
 final readonly class AltayPlayer implements CorrectablePlayer{
 	public function __construct(private Player $player, private ?NetworkSession $connection = null){}
@@ -153,6 +156,19 @@ final readonly class AltayPlayer implements CorrectablePlayer{
 
 	public function setFallDistance(float $distance) : void{
 		$this->player->setFallDistance($distance);
+	}
+
+	public function restoreFallDamage(float $distance) : ?float{
+		$player = $this->player;
+		if(!is_finite($distance) || $distance < 4.0 || !$player->isConnected() || !$player->isOnGround() ||
+			!$this->allowsFallObservation() || $player->isSpectator()){
+			return null;
+		}
+
+		//the measured feet position may be a fraction of a block off an integer boundary
+		$damage = new EntityDamageEvent($player, EntityDamageEvent::CAUSE_FALL, ceil($distance - 3.0 - 0.0001));
+		$player->attack($damage);
+		return $damage->isCancelled() ? 0.0 : $damage->getFinalDamage();
 	}
 
 	public function kick(string $reason) : bool{

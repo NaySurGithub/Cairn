@@ -16,6 +16,7 @@ use function trim;
 final readonly class CairnConfig{
 	private function __construct(
 		public bool $profiling,
+		public bool $restoreFallDamage,
 		public int $alertCooldownNs,
 		public string $kickMessage,
 		public bool $inputRateEnabled,
@@ -49,12 +50,16 @@ final readonly class CairnConfig{
 
 	/** @param mixed[] $data */
 	public static function fromArray(array $data) : self{
-		$unknown = array_diff_key($data, ["profiling" => true, "alert-cooldown" => true, "kick-message" => true, "checks" => true]);
+		$unknown = array_diff_key($data, ["profiling" => true, "restore-fall-damage" => true, "alert-cooldown" => true, "kick-message" => true, "checks" => true]);
 		if($unknown !== []){
 			throw new \InvalidArgumentException("Unknown option " . array_key_first($unknown));
 		}
 		if(!is_bool($data["profiling"] ?? null)){
 			throw new \InvalidArgumentException("profiling must be a boolean");
+		}
+		$restoreFallDamage = array_key_exists("restore-fall-damage", $data) ? $data["restore-fall-damage"] : false;
+		if(!is_bool($restoreFallDamage)){
+			throw new \InvalidArgumentException("restore-fall-damage must be a boolean");
 		}
 		$message = $data["kick-message"] ?? null;
 		if(!is_string($message) || trim($message) === ""){
@@ -89,6 +94,7 @@ final readonly class CairnConfig{
 
 		return new self(
 			$data["profiling"],
+			$restoreFallDamage,
 			self::integer($data, "alert-cooldown", 0) * 1_000_000_000,
 			$message,
 			$input["enabled"],

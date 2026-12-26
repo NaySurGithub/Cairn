@@ -15,10 +15,12 @@ use cairn\check\movement\VelocityAxisCheck;
 use cairn\check\network\InputRateCheck;
 use cairn\combat\AttackFrame;
 use cairn\plugin\CairnConfig;
+use cairn\state\CorrectablePlayer;
 use cairn\state\Input;
 use cairn\state\PlayerView;
 use cairn\utils\Profiler;
 use function hrtime;
+use function sprintf;
 
 final class InputProcessor{
 	public function __construct(private ViolationPolicy $violations, private Profiler $profiler){}
@@ -87,7 +89,13 @@ final class InputProcessor{
 		if($cancel){
 			$fall?->reset();
 		}elseif(($result = $fall?->input($player, $latency, $input, $nowNs, $fallKnown)) !== null){
-			[$check, $detail] = $result;
+			[$check, $detail, $unreportedDrop] = $result;
+			if($unreportedDrop !== null && $config->restoreFallDamage && $player instanceof CorrectablePlayer){
+				$damage = $player->restoreFallDamage($unreportedDrop);
+				if($damage !== null){
+					$detail .= sprintf(", %.2f restored fall damage", $damage);
+				}
+			}
 			$this->violations->handle($player, $session, $check, $check === NoFallCheck::NAME ? $config->noFallA : $config->noFallB, $nowNs, $detail);
 		}
 

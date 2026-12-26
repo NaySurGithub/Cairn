@@ -213,6 +213,17 @@ a new gravity curve, or a sustained speed cap in clear air. A stable landing
 confirms the result. Uncertain ground, interrupted input and cancelled fall
 damage discard the evidence. Missing damage alone never triggers an alert.
 
+### Restoring fall damage
+
+On Altay, set the top-level option `restore-fall-damage: true` to restore
+missing damage after a confirmed NoFall A or B violation. New installations
+enable it by default. Existing configurations without the option keep
+reporting only. Cairn submits one normal fall damage event for the verified
+drop. Altay applies its damage modifiers and plugins can cancel the event.
+A landing already processed by the server, including a cancelled or zero
+damage event, never gets a second attempt. AquaRelay cannot apply server
+damage and only reports the violation.
+
 ### Movement allowances
 
 Speed, Fly and AirJump use the server's ground state and skip vehicles, gliding,

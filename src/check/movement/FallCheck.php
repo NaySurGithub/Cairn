@@ -20,6 +20,8 @@ abstract class FallCheck{
 	private ?FallMovement $last = null;
 	private ?float $startY = null;
 	private ?float $landingDrop = null;
+	private bool $damageObserved = false;
+	private ?float $unreportedDrop = null;
 	/** @var array<int, FallDamage> */
 	private array $damage = [];
 	private string $measurement = "";
@@ -29,10 +31,12 @@ abstract class FallCheck{
 		$this->clearDescent();
 		$this->damage = [];
 		$this->measurement = "";
+		$this->unreportedDrop = null;
 	}
 
 	private function clearDescent() : void{
 		$this->startY = $this->landingDrop = null;
+		$this->damageObserved = false;
 		$this->clearEvidence();
 	}
 
@@ -54,13 +58,20 @@ abstract class FallCheck{
 		if($ahead !== 1 && ($ahead !== 0 || $this->landingDrop === null)){
 			return;
 		}
+		//the server can register contact slightly before the feet reach the surface
+		$this->damageObserved = true;
 		$previous = $this->damage[$damage->tick] ?? null;
 		if($previous === null || (!$previous->cancelled && $previous->amount > 0.0)){
 			$this->damage[$damage->tick] = $damage;
 		}
 	}
 
+	public function getUnreportedDrop() : ?float{
+		return $this->unreportedDrop;
+	}
+
 	public function recordMovement(FallMovement $movement) : bool{
+		$this->unreportedDrop = null;
 		$last = $this->last;
 		if(!$movement->eligible || $movement->terrain === FallTerrain::UNKNOWN ||
 			$movement->tick < 0 || $movement->receivedNs < 0 || !is_finite($movement->feetY) ||
@@ -86,6 +97,9 @@ abstract class FallCheck{
 			$confirmed = $movement->terrain === FallTerrain::SUPPORTED && abs($dy) <= $tolerance &&
 				($damage === null || (!$damage->cancelled && $damage->amount > 0.0));
 			if($confirmed){
+				if(!$this->damageObserved && $damage === null){
+					$this->unreportedDrop = $this->landingDrop;
+				}
 				$this->measurement = sprintf("%.3f blocks descended, %s, %s",
 					$this->landingDrop, $this->describeEvidence(),
 					$damage === null ? "fall damage unobserved" : sprintf("%.2f reported fall damage", $damage->amount));

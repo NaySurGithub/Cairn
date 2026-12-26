@@ -1,5 +1,7 @@
 # Times are in seconds. Profiling can also be toggled with /cairn profile on|off.
 profiling: false
+# Altay only. Respect damage already processed or cancelled by the server.
+restore-fall-damage: true
 alert-cooldown: 5
 kick-message: "Disconnected by Cairn for repeated violations."
 

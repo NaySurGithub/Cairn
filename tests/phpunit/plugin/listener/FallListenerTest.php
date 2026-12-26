@@ -28,16 +28,17 @@ use function array_sum;
 use function hrtime;
 
 final class FallListenerTest extends TestCase{
-	/** @return iterable<string, array{bool, bool}> */
+	/** @return iterable<string, array{bool, string}> */
 	public static function cases() : iterable{
-		yield "NoFall A" => [false, false];
-		yield "NoFall B" => [true, false];
-		yield "cancelled fall damage A" => [false, true];
-		yield "cancelled fall damage B" => [true, true];
+		foreach(["A" => false, "B" => true] as $name => $motion){
+			foreach(["native", "cancelled", "missing", "early", "early cancelled", "disabled", "cancel restoration", "zero"] as $case){
+				yield "NoFall $name $case" => [$motion, $case];
+			}
+		}
 	}
 
 	#[DataProvider("cases")]
-	public function testAppliedInputAndFallDamage(bool $motion, bool $damageCancelled) : void{
+	public function testAppliedInputAndFallDamage(bool $motion, string $case) : void{
 		$world = $this->createStub(World::class);
 		$world->method("isLoaded")->willReturn(true);
 		$world->method("isChunkLoaded")->willReturn(true);
@@ -48,6 +49,7 @@ final class FallListenerTest extends TestCase{
 
 		$player = new SimulatedPlayer("Tester", $world);
 		$settings = Environment::settings();
+		$settings["restore-fall-damage"] = $case !== "disabled";
 		$checks = $settings["checks"];
 		if(!is_array($checks)){
 			self::fail("Missing check options");
@@ -64,6 +66,15 @@ final class FallListenerTest extends TestCase{
 		$packets = new PacketListener($manager, $violations, $profiler);
 		$combat = new CombatListener($manager, $violations, $profiler);
 		$connection = new SimulatedConnection($player);
+		$attempts = [];
+		$player->onAttack = static function(EntityDamageEvent $source) use ($case, $combat, &$attempts) : void{
+			self::assertSame(EntityDamageEvent::CAUSE_FALL, $source->getCause());
+			if($case === "cancel restoration"){
+				$source->cancel();
+			}
+			$combat->onFallDamage($source);
+			$attempts[] = $source->isCancelled() ? 0.0 : $source->getFinalDamage();
+		};
 
 		if($motion){
 			$steps = [0.0, 0.0784, 0.1552, 0.2305, 0.3043, 0.3766, 0.4475, 0.5169, 0.5850, 0.6517, 0.7171,
@@ -75,10 +86,12 @@ final class FallListenerTest extends TestCase{
 			}
 			$points[] = 64.11;
 		}else{
-			$points = [70.5, 70.0, 69.7, 69.25, 68.7, 68.0, 67.2, 66.3, 65.3, 64.2];
+			$points = [70.5, 70.0, 69.7, 69.25, 68.7, 68.0, 67.2, 66.3, 65.3, 64.11];
 		}
 		$points = [...$points, 64.0, 64.0, 64.0];
 		$impacted = false;
+		$early = $case === "early" || $case === "early cancelled";
+		$damageCancelled = $case === "cancelled" || $case === "early cancelled";
 		foreach($points as $tick => $y){
 			$feet = new Vector3(3.5, $y, 3.5);
 			$event = new DataPacketReceiveEvent($connection, new SimulatedInput(
@@ -88,10 +101,10 @@ final class FallListenerTest extends TestCase{
 			self::assertFalse($event->isCancelled());
 			// publish the accepted point after the packet event, as the movement handler does
 			$player->feet = $feet;
-			$player->grounded = $y === 64.0;
-			if($player->grounded && !$impacted){
+			$player->grounded = $y === 64.0 || ($early && $y === 64.11);
+			if($player->grounded && !$impacted && ($early || $case === "native" || $damageCancelled || $case === "zero")){
 				$impacted = true;
-				$damage = new EntityDamageEvent($player, EntityDamageEvent::CAUSE_FALL, 4);
+				$damage = new EntityDamageEvent($player, EntityDamageEvent::CAUSE_FALL, $case === "zero" ? 0.0 : 4.0);
 				if($damageCancelled){
 					$damage->cancel();
 				}
@@ -99,6 +112,11 @@ final class FallListenerTest extends TestCase{
 			}
 		}
 		$check = $motion ? NoFallMotionCheck::NAME : NoFallCheck::NAME;
-		self::assertSame($damageCancelled ? [] : [$check => 1], $core->getLevels(hrtime(true)));
+		self::assertSame($damageCancelled || $case === "zero" ? [] : [$check => 1], $core->getLevels(hrtime(true)));
+		self::assertSame(match($case){
+			"missing" => [3.0],
+			"cancel restoration" => [0.0],
+			default => []
+		}, $attempts);
 	}
 }
