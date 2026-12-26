@@ -3,8 +3,10 @@
 declare(strict_types=1);
 
 use cairn\check\combat\ReachCheck;
+use cairn\combat\AttackFrame;
 use cairn\network\LatencyTracker;
 use cairn\tests\fixture\SimulatedConnection;
+use cairn\tests\fixture\SimulatedInput;
 use cairn\tests\fixture\SimulatedPlayer;
 use pocketmine\math\Vector3;
 use pocketmine\network\mcpe\protocol\types\InputMode;
@@ -37,9 +39,10 @@ for($tick = 0; $tick < 1100; ++$tick){
 	}
 	unset($replies[$tick]);
 
+	$packet = new SimulatedInput($tick, InputMode::MOUSE_KEYBOARD, testPosition: $eyes);
 	$start = hrtime(true);
 	foreach($clients as $index => [$player, , $target, $latency, $reach]){
-		$reach->recordInput($tick, InputMode::MOUSE_KEYBOARD, 0, 0, $eyes, $now);
+		$reach->recordInput(AttackFrame::fromPacket($tick, $packet, $now));
 		if(($tick + $index) % 2 === 0){
 			$reach->recordAttack($target->getId(), $eyes, $now);
 			$failed = $reach->check($player, $target, $latency, $now);

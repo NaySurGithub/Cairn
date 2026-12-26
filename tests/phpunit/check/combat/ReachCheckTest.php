@@ -5,8 +5,10 @@ declare(strict_types=1);
 namespace cairn\tests\check\combat;
 
 use cairn\check\combat\ReachCheck;
+use cairn\combat\AttackFrame;
 use cairn\network\LatencyTracker;
 use cairn\tests\fixture\SimulatedConnection;
+use cairn\tests\fixture\SimulatedInput;
 use cairn\tests\fixture\SimulatedPlayer;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -25,6 +27,11 @@ final class ReachCheckTest extends TestCase{
 	private ReachCheck $reach;
 	private int $id;
 	private int $now = 2_000_000_000;
+
+	private function input(int $tick, int $mode, Vector3 $eyes, int $now, ?int $interaction = null) : void{
+		$packet = new SimulatedInput($tick, $mode, testPosition: $eyes, interaction: $interaction);
+		$this->reach->recordInput(AttackFrame::fromPacket($tick, $packet, $now));
+	}
 
 	protected function setUp() : void{
 		$this->player = new SimulatedPlayer("Tester");
@@ -45,8 +52,8 @@ final class ReachCheckTest extends TestCase{
 	private function attack(int $mode = InputMode::MOUSE_KEYBOARD, ?Vector3 $previous = null, ?Vector3 $origin = null) : bool{
 		$this->reach->reset();
 		$eyes = $this->player->getEyePos();
-		$this->reach->recordInput(10, $mode, 0, 0, $previous ?? $eyes, $this->now - 50_000_000);
-		$this->reach->recordInput(11, $mode, 0, 0, $eyes, $this->now);
+		$this->input(10, $mode, $previous ?? $eyes, $this->now - 50_000_000);
+		$this->input(11, $mode, $eyes, $this->now);
 		$this->reach->recordAttack($this->id, $origin ?? $eyes, $this->now);
 		return $this->reach->check($this->player, $this->target, $this->latency, $this->now);
 	}
@@ -207,9 +214,9 @@ final class ReachCheckTest extends TestCase{
 	public function testInputBurstAfterStallKeepsTheLastOrigin() : void{
 		$this->confirm(new Vector3(0, 65.621, 3.7));
 		$eye = $this->player->getEyePos();
-		$this->reach->recordInput(0, InputMode::MOUSE_KEYBOARD, 0, 0, $eye->add(0, 0, 0.6), $this->now - 450_000_000);
+		$this->input(0, InputMode::MOUSE_KEYBOARD, $eye->add(0, 0, 0.6), $this->now - 450_000_000);
 		for($tick = 1; $tick <= 8; ++$tick){
-			$this->reach->recordInput($tick, InputMode::MOUSE_KEYBOARD, 0, 0, $eye, $this->now);
+			$this->input($tick, InputMode::MOUSE_KEYBOARD, $eye, $this->now);
 		}
 		$this->reach->recordAttack($this->id, $eye, $this->now);
 		self::assertFalse($this->reach->check($this->player, $this->target, $this->latency, $this->now));
@@ -268,7 +275,7 @@ final class ReachCheckTest extends TestCase{
 		foreach([InputMode::MOUSE_KEYBOARD, InputMode::GAME_PAD, InputMode::TOUCHSCREEN] as $mode){
 			foreach([InteractionMode::TOUCH, InteractionMode::CROSSHAIR] as $interaction){
 				for($i = 0; $i < 2; ++$i){
-					$this->reach->recordInput(++$tick, $mode, 0, 0, $eyes, $this->now, $interaction);
+					$this->input(++$tick, $mode, $eyes, $this->now, $interaction);
 					$this->reach->recordAttack($this->id, $eyes, $this->now);
 					self::assertSame($i === 1 && $interaction === InteractionMode::CROSSHAIR,
 						$this->reach->check($this->player, $this->target, $this->latency, $this->now));

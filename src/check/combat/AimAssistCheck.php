@@ -111,6 +111,12 @@ final class AimAssistCheck{
 		if($this->mode !== $mode || $tick !== $this->tick + 1 || $nowNs - $this->inputNs > 500_000_000){
 			$this->reset();
 			$this->mode = $mode;
+		}elseif($yaw === $this->yaw && $pitch === $this->pitch){
+			$this->stopped = $this->turnSquared >= 9.0;
+			$this->turnSquared = 0.0;
+			if($this->pendingHit && !$this->gcd->isRecalibrating()){
+				$this->pendingHit = false;
+			}
 		}else{
 			$dx = Angle::distance($yaw, $this->yaw);
 			$dy = abs($pitch - $this->pitch);

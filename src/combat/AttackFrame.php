@@ -17,7 +17,7 @@ final readonly class AttackFrame{
 	public const MAX_AGE_NS = 150_000_000;
 
 	private function __construct(
-		private int $sequence,
+		public int $sequence,
 		private int $tick,
 		public int $timeNs,
 		public int $mode,
@@ -50,6 +50,14 @@ final readonly class AttackFrame{
 			return null;
 		}
 		return new self($this->sequence, $this->tick, $this->timeNs, $this->mode, $this->interaction, $this->position, $rotation->y, $rotation->x);
+	}
+
+	public function usesCrosshair() : bool{
+		return match($this->mode){
+			InputMode::MOUSE_KEYBOARD, InputMode::GAME_PAD => $this->interaction === InteractionMode::CROSSHAIR || $this->interaction === InteractionMode::CLASSIC,
+			InputMode::TOUCHSCREEN => $this->interaction === InteractionMode::CROSSHAIR,
+			default => false
+		};
 	}
 
 	public function follows(self $last) : bool{

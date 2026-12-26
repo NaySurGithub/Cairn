@@ -155,7 +155,8 @@ final class PacketListener implements Listener{
 		$session->getAutoClicker()?->recordInput($sequence, $packet->getInputMode(), $nowNs);
 		$aura = $session->getKillAura();
 		$hitbox = $session->getHitbox();
-		$frame = $aura !== null || $hitbox !== null ? AttackFrame::fromPacket($sequence, $packet, $nowNs) : null;
+		$reach = $session->getReach();
+		$frame = $aura !== null || $hitbox !== null || $reach !== null ? AttackFrame::fromPacket($sequence, $packet, $nowNs) : null;
 		if($aura !== null && $aura->recordInput($frame)){
 			//the attack was on the previous frame. never cancel the movement confirming it
 			$this->violations->handle($player, $session, KillAuraCheck::NAME, $this->sessions->getConfig()->killAura, $nowNs, $aura->getMeasurement());
@@ -163,7 +164,7 @@ final class PacketListener implements Listener{
 		if($hitbox !== null && $hitbox->recordInput($frame?->forHitbox($packet))){
 			$this->violations->handle($player, $session, HitboxCheck::NAME, $this->sessions->getConfig()->hitbox, $nowNs, $hitbox->getMeasurement());
 		}
-		$session->getReach()?->recordInput($sequence, $packet->getInputMode(), $packet->getYaw(), $packet->getPitch(), $packet->getPosition(), $nowNs, $packet->getInteractionMode());
+		$reach?->recordInput($frame);
 		$aim = $session->getAimAssist();
 		if($aim !== null){
 			if($player->isUsingItem()){
