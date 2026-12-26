@@ -8,6 +8,7 @@ use aquarelay\event\default\network\ClientPacketEvent;
 use aquarelay\event\default\player\PlayerQuitEvent;
 use aquarelay\event\default\player\PlayerTransferredEvent;
 use aquarelay\event\HandlerList;
+use aquarelay\event\Listener;
 use aquarelay\network\BackendClient;
 use aquarelay\network\NetworkSession;
 use aquarelay\network\PacketRelay;
@@ -308,7 +309,32 @@ function liquidWalk(RelayListener $listener, BackendServer $backend) : void{
 	echo "Jesus A on confirmed liquid terrain passed.\n";
 }
 
-function benchmark(RelayListener $listener, BackendServer $backend) : void{
+final class TimedListener implements Listener{
+	public int $elapsedNs = 0;
+
+	public function __construct(private RelayListener $listener){}
+
+	public function onClient(ClientPacketEvent $event) : void{
+		$start = hrtime(true);
+		$this->listener->onClient($event);
+		$this->elapsedNs += hrtime(true) - $start;
+	}
+
+	public function onBackend(BackendPacketEvent $event) : void{
+		$start = hrtime(true);
+		$this->listener->onBackend($event);
+		$this->elapsedNs += hrtime(true) - $start;
+	}
+}
+
+function benchmark(RelayListener $listener, BackendServer $backend, bool $profile) : void{
+	$timer = null;
+	$handlerSamples = [];
+	if($profile){
+		$timer = new TimedListener($listener);
+		HandlerList::unregister($listener);
+		HandlerList::register($timer);
+	}
 	$players = [];
 	for($i = 0; $i < 100; ++$i){
 		$player = new FixturePlayer("test-$i", $backend, $i + 1);
@@ -324,6 +350,9 @@ function benchmark(RelayListener $listener, BackendServer $backend) : void{
 	for($tick = 0; $tick < 260; ++$tick){
 		$start = hrtime(true);
 		$listener->tick($start);
+		if($timer !== null){
+			$timer->elapsedNs = hrtime(true) - $start;
+		}
 		foreach($replies[$tick] ?? [] as [$player, $id]){
 			$acks += (int) upstream($player, NetworkStackLatencyPacket::response($id * 1000));
 		}
@@ -346,6 +375,9 @@ function benchmark(RelayListener $listener, BackendServer $backend) : void{
 		$elapsed = hrtime(true) - $start;
 		if($tick >= 60){
 			$samples[] = $elapsed / 1_000_000;
+			if($timer !== null){
+				$handlerSamples[] = $timer->elapsedNs / 1_000_000;
+			}
 		}
 		$remaining = $started + ($tick + 1) * 50_000_000 - hrtime(true);
 		if($remaining > 0){
@@ -355,6 +387,12 @@ function benchmark(RelayListener $listener, BackendServer $backend) : void{
 	sort($samples);
 	ensure($acks > 6_000, "Too few ACKs");
 	printf("AquaRelay fixture | 100 players | 20 TPS | 40-tick RTT | %d ACKs | mean %.3f ms | p99 %.3f ms\n", $acks, array_sum($samples) / count($samples), $samples[197]);
+	if($timer !== null){
+		HandlerList::unregister($timer);
+		sort($handlerSamples);
+		printf("Cairn handlers and scheduler | mean %.3f ms | p99 %.3f ms | %.2f%% of 50 ms at p99\n",
+			array_sum($handlerSamples) / count($handlerSamples), $handlerSamples[197], $handlerSamples[197] * 2);
+	}
 }
 
 $root = dirname(__DIR__, 2);
@@ -385,7 +423,7 @@ ensure(!class_exists("pocketmine\\player\\Player"), "Fixture loaded Altay classe
 $listener = (new ReflectionProperty($plugin, "listener"))->getValue($plugin);
 $backend = BackendServer::create("fixture", "127.0.0.1", 19133, 0);
 if(in_array("--benchmark", $argv, true)){
-	benchmark($listener, $backend);
+	benchmark($listener, $backend, in_array("--handlers", $argv, true));
 }else{
 	integration($listener, $backend);
 	liquidWalk($listener, $backend);

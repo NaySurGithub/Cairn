@@ -26,3 +26,41 @@ jobs:
       - run: composer benchmark -- --realtime --100 --world
       - run: composer benchmark:jit -- --realtime --100 --world
       - run: composer benchmark:jit -- --realtime --100 --world --handlers
+
+  aquarelay:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: altayofficial/AquaRelay
+          ref: 6091ad0c7b5b69cbca30947ac7b9fe4696b25d00
+          path: aquarelay
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: pmmp/ext-encoding
+          ref: d5437b577ae6a7613354dac74fd3646cb488bab7
+          path: ext-encoding
+          persist-credentials: false
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.4"
+          coverage: none
+          tools: composer:v2
+      - name: Build the Bedrock encoding extension
+        working-directory: ext-encoding
+        run: |
+          phpize
+          ./configure --enable-encoding
+          make -j2
+      - run: composer install --working-dir=aquarelay --no-dev --no-plugins --no-scripts --no-interaction --prefer-dist --ignore-platform-req='ext-*'
+      - run: php -d phar.readonly=0 scripts/build.php aquarelay
+      - name: Exercise the proxy plugin with encoded packets
+        run: php -d extension="$PWD/ext-encoding/modules/encoding.so" tests/integration/aquarelay.php aquarelay/vendor/autoload.php
+      - name: Measure 100 players at 20 TPS with 40-tick replies
+        run: |
+          for flags in "" "--handlers"; do
+            php -d extension="$PWD/ext-encoding/modules/encoding.so" -d opcache.enable_cli=1 -d opcache.jit_buffer_size=128M -d opcache.jit=tracing \
+              tests/integration/aquarelay.php aquarelay/vendor/autoload.php --benchmark $flags
+          done

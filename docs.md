@@ -372,7 +372,7 @@ php tests/integration/aquarelay.php /path/to/AquaRelay/vendor/autoload.php
 
 The fixture loads the PHAR with AquaRelay's loader and runs its event dispatcher
 with real encoded packets. It checks state before and after a delayed reply,
-NoFall A/B, removal by actor unique ID, terrain invalidation and backend
+NoFall A/B, Jesus A, removal by actor unique ID, terrain invalidation and backend
 transfers. It does not open sockets or run a game backend.
 
 For a live integration test, start each host with the matching Cairn archive
@@ -424,7 +424,9 @@ Run the AquaRelay integration fixture with `--benchmark` for 100 players,
 20 ticks per second and replies after 40 ticks. It includes the AquaRelay
 dispatcher, packet encoding and lazy decoding, movement inputs, eight
 recipient updates per player and the probe scheduler. It excludes socket
-transport and backend physics.
+transport and backend physics. Add `--handlers` to also report time spent
+in Cairn including packet decoding requested by the plugin. The full loop
+remains visible alongside the instrumented measurement.
 
 ```sh
 php -d opcache.enable_cli=1 -d opcache.jit_buffer_size=128M -d opcache.jit=tracing \
