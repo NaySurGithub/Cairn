@@ -233,6 +233,10 @@ angles in a loaded stub world. CI also runs `composer benchmark:jit -- --realtim
 with PHP's tracing JIT requested. Check the reported JIT status because some
 server builds lack JIT support. Neither scenario includes attack events.
 
+Use `--handlers` to time Cairn's handlers and scheduler within each tick.
+This adds timer overhead. The budget line always uses the entire event loop,
+including event construction and dispatch. Compare unprofiled runs for regressions.
+
 Run `php tests/benchmarks/reach.php` to time Reach A with 100 inputs and 50
 attacks per tick at a simulated two-second round trip. The timer excludes
 building the transaction history, event dispatch and violation handling.

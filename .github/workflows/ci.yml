@@ -25,3 +25,4 @@ jobs:
       - run: composer benchmark -- --realtime --100
       - run: composer benchmark -- --realtime --100 --world
       - run: composer benchmark:jit -- --realtime --100 --world
+      - run: composer benchmark:jit -- --realtime --100 --world --handlers

@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use cairn\Cairn;
 use cairn\tests\fixture\Environment;
 use cairn\tests\fixture\SimulatedConnection;
 use cairn\tests\fixture\SimulatedInput;
@@ -9,6 +10,8 @@ use cairn\tests\fixture\SimulatedPlayer;
 use cairn\tests\fixture\SimulatedWorld;
 use pocketmine\entity\Location;
 use pocketmine\event\entity\EntityMotionEvent;
+use pocketmine\event\Event;
+use pocketmine\event\HandlerListManager;
 use pocketmine\event\player\PlayerJoinEvent;
 use pocketmine\event\player\PlayerMoveEvent;
 use pocketmine\event\server\DataPacketDecodeEvent;
@@ -23,7 +26,26 @@ require dirname(__DIR__, 2) . "/vendor/autoload.php";
 
 const TICK_BUDGET_MS = 2.5;
 
-function benchmark(int $count, bool $realtime, bool $movement) : void{
+function timeHandlers(Cairn $plugin, int &$elapsedNs) : void{
+	$manager = $plugin->getServer()->getPluginManager();
+	$lists = HandlerListManager::global();
+	foreach([DataPacketDecodeEvent::class, DataPacketReceiveEvent::class, PlayerMoveEvent::class, DataPacketSendEvent::class, EntityMotionEvent::class] as $class){
+		foreach($lists->getHandlersFor($class) as $listener){
+			if($listener->getPlugin() !== $plugin){
+				continue;
+			}
+			$handler = $listener->getHandler();
+			$lists->getListFor($class)->unregister($listener);
+			$manager->registerEvent($class, static function(Event $event) use ($handler, &$elapsedNs) : void{
+				$start = hrtime(true);
+				$handler($event);
+				$elapsedNs += hrtime(true) - $start;
+			}, $listener->getPriority(), $plugin, $listener->isHandlingCancelled());
+		}
+	}
+}
+
+function benchmark(int $count, bool $realtime, bool $movement, bool $profile) : void{
 	$world = $movement ? new SimulatedWorld() : null;
 	$settings = Environment::settings();
 	if(!$realtime){
@@ -34,6 +56,11 @@ function benchmark(int $count, bool $realtime, bool $movement) : void{
 		$settings["checks"] = $checks;
 	}
 	$plugin = Environment::enable($settings);
+	$handlerNs = 0;
+	$handlerSamples = [];
+	if($profile){
+		timeHandlers($plugin, $handlerNs);
+	}
 	$clients = [];
 	$motion = new Vector3(0.2, 0.4, 0);
 	for($i = 0; $i < $count; ++$i){
@@ -61,8 +88,12 @@ function benchmark(int $count, bool $realtime, bool $movement) : void{
 		$packet = $movement ?
 			new SimulatedInput($tick, testYaw: $tick * 0.15, testPosition: new Vector3($to->x, 65.621, 0)) :
 			new SimulatedInput($tick);
+		$handlerNs = 0;
 		$start = hrtime(true);
 		$plugin->getScheduler()->mainThreadHeartbeat($tick);
+		if($profile){
+			$handlerNs = hrtime(true) - $start;
+		}
 		foreach($replies[$tick] ?? [] as [$target, $id]){
 			$decode = new DataPacketDecodeEvent($target, NetworkStackLatencyPacket::NETWORK_ID, "");
 			$decode->cancel();
@@ -97,6 +128,9 @@ function benchmark(int $count, bool $realtime, bool $movement) : void{
 		$elapsedNs = hrtime(true) - $start;
 		if($tick >= $warmup){
 			$samples[] = $elapsedNs / 1_000_000;
+			if($profile){
+				$handlerSamples[] = $handlerNs / 1_000_000;
+			}
 		}
 		if($realtime && $elapsedNs < 50_000_000){
 			usleep(intdiv(50_000_000 - $elapsedNs, 1000));
@@ -111,12 +145,19 @@ function benchmark(int $count, bool $realtime, bool $movement) : void{
 	$p99 = $samples[(int) ceil($duration * 0.99) - 1];
 	printf("%3d players   mean %.3f ms   p99 %.3f ms   %.2f%% of 50 ms at p99   %d ACKs\n",
 		$count, array_sum($samples) / $duration, $p99, $p99 * 2, $acknowledged);
+	if($profile){
+		sort($handlerSamples, SORT_NUMERIC);
+		$handlerP99 = $handlerSamples[(int) ceil($duration * 0.99) - 1];
+		printf("Cairn handlers and scheduler   mean %.3f ms   p99 %.3f ms   %.2f%% of 50 ms at p99\n",
+			array_sum($handlerSamples) / $duration, $handlerP99, $handlerP99 * 2);
+	}
 	if($count === 100){
 		printf("100-player p99 budget of %.2f ms (5%%): %s\n", TICK_BUDGET_MS, $p99 <= TICK_BUDGET_MS ? "within budget" : "over budget");
 	}
 }
 
 $realtime = in_array("--realtime", $argv, true);
+$profile = in_array("--handlers", $argv, true);
 $movement = in_array("--world", $argv, true);
 $jitStatus = function_exists("opcache_get_status") ? (opcache_get_status(false)["jit"] ?? null) : null;
 $jit = is_array($jitStatus) && ($jitStatus["on"] ?? false) === true;
@@ -125,5 +166,5 @@ echo $movement ? "Walking and turning in a simulated world.\n" : "Event dispatch
 echo $realtime ? "20 TPS, 200 samples after warmup.\n" : "Accelerated, 1000 samples after warmup.\n";
 $counts = in_array("--100", $argv, true) ? [100] : [50, 100, 200];
 foreach($counts as $count){
-	benchmark($count, $realtime, $movement);
+	benchmark($count, $realtime, $movement, $profile);
 }
