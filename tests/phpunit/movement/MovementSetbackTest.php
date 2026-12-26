@@ -62,6 +62,7 @@ final class MovementSetbackTest extends TestCase{
 	private bool $loaded = true;
 	private bool $support = true;
 	private Block $block;
+	private ?Water $water = null;
 
 	protected function setUp() : void{
 		$world = $this->createStub(World::class);
@@ -69,7 +70,8 @@ final class MovementSetbackTest extends TestCase{
 		$world->method("isInLoadedTerrain")->willReturn(true);
 		$world->method("isChunkLoaded")->willReturnCallback(fn() => $this->loaded);
 		$this->block = $this->createStub(Air::class);
-		$world->method("getBlockAt")->willReturnCallback(fn() => $this->block);
+		$world->method("getBlockAt")->willReturnCallback(fn(int $x, int $y) =>
+			$this->water !== null && $x >= 1 && $y === 63 ? $this->water : $this->block);
 		$world->method("getCollisionBlocks")->willReturn([]);
 		$world->method("getBlockCollisionBoxes")->willReturnCallback(function(AxisAlignedBB $body) : array{
 			if($this->blocked){
@@ -206,6 +208,38 @@ final class MovementSetbackTest extends TestCase{
 		self::assertEquals(0.2, $this->player->destination?->x);
 		self::assertEquals(64, $this->player->destination?->y);
 		self::assertSame([FlyCheck::NAME => 1], $this->session->getLevels($this->start + 900_000_000));
+	}
+
+	/** @return iterable<string, array{bool, bool}> */
+	public static function liquidCrossings() : iterable{
+		yield "airborne" => [false, true];
+		yield "grounded" => [true, true];
+		yield "bank removed" => [false, false];
+	}
+
+	#[DataProvider("liquidCrossings")]
+	public function testJesusRechecksTheBankOnTheFirstViolation(bool $grounded, bool $support) : void{
+		$this->water = $this->createStub(Water::class);
+		$this->block = (new \ReflectionClass(Air::class))->newInstanceWithoutConstructor();
+		$id = $this->latency->beginProbe($this->start - 2_000_000_000);
+		self::assertNotNull($id);
+		self::assertTrue($this->latency->acknowledge($id, $this->start));
+		self::assertFalse($this->step(0, 0, 0, true));
+		$this->support = $support;
+		for($tick = 1; $tick <= 19; ++$tick){
+			$corrected = $this->step($tick, 0.25, 0, $grounded);
+			if($corrected){
+				break;
+			}
+		}
+		self::assertSame([JesusCheck::NAME => 1], $this->session->getLevels($this->start + 950_000_000));
+		self::assertSame($support, $corrected);
+		self::assertSame($support ? 1 : 0, $this->teleports);
+		if($support){
+			self::assertNotNull($this->player->destination);
+			self::assertLessThan(0.7, $this->player->destination->x);
+			self::assertEquals(64, $this->player->destination->y);
+		}
 	}
 
 	public function testAirJumpRollsBackOnlyTheImpulseAndRestoresTheFall() : void{

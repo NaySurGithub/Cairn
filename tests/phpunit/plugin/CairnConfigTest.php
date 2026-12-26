@@ -44,6 +44,7 @@ final class CairnConfigTest extends TestCase{
 		self::assertSame(2, $config->speed->setback);
 		self::assertSame(1, $config->fly->setback);
 		self::assertSame(1, $config->airJump->setback);
+		self::assertSame(1, $config->jesus->setback);
 		self::assertTrue($config->velocityAEnabled);
 		self::assertTrue($config->velocityBEnabled);
 		self::assertSame(0, $config->velocityA->setback);

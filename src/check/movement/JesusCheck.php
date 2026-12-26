@@ -30,6 +30,10 @@ final class JesusCheck{
 		$this->steps = 0;
 	}
 
+	public function isOverLiquid() : bool{
+		return $this->start !== null;
+	}
+
 	public function record(PlayerView $player, LatencyTracker $latency, Position $feet, float $horizontalSquared, float $dy, int $tick, int $nowNs) : bool{
 		if($horizontalSquared < 0.0004 || $horizontalSquared > 1.0 || abs($dy) > 0.035){
 			$this->reset();

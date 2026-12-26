@@ -254,17 +254,18 @@ final class MovementChecks{
 		if(!$grounded || $this->skipSpeed > 0){
 			$this->skipSpeed = max(0, $this->skipSpeed - 1);
 			$this->speed?->reset(!$grounded);
-		}elseif($this->speed !== null){
-			$attribute = max($player->getMovementSpeed(), $state->getAttribute(Attribute::MOVEMENT_SPEED) ?? 0.0);
-			$level = ($state->getEffectAmplifier(EffectIds::SPEED, $effectNs) ?? -1) + 1;
-			$attribute = max($attribute, 0.13 * (1.0 + 0.2 * $level));
-			$precision = max(abs($feet->x), abs($feet->z)) / 8_388_608.0;
-			$speed = $this->speed->record($horizontal, $attribute, $this->horizontalImpulse, $precision);
-			if($this->motionTicks === 0 && $this->speed->isWithinLimit()){
+		}else{
+			if($this->speed !== null){
+				$attribute = max($player->getMovementSpeed(), $state->getAttribute(Attribute::MOVEMENT_SPEED) ?? 0.0);
+				$level = ($state->getEffectAmplifier(EffectIds::SPEED, $effectNs) ?? -1) + 1;
+				$attribute = max($attribute, 0.13 * (1.0 + 0.2 * $level));
+				$precision = max(abs($feet->x), abs($feet->z)) / 8_388_608.0;
+				$speed = $this->speed->record($horizontal, $attribute, $this->horizontalImpulse, $precision);
+			}
+			//grounded steps over liquid would evict the bank before Jesus can flag
+			if($this->motionTicks === 0 && ($this->speed?->isWithinLimit() ?? true) && !$this->jesus?->isOverLiquid()){
 				$this->setback->recordGround($feet);
 			}
-		}elseif($this->motionTicks === 0){
-			$this->setback->recordGround($feet);
 		}
 		if($grounded || $this->skipFly > 0 || $this->verticalTicks > 0 || !$player->hasGravity() ||
 			$player->getAllowFlight() || $state->getEffectAmplifier(EffectIds::LEVITATION, $effectNs) !== null){

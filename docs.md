@@ -275,8 +275,9 @@ under the whole footprint and clear air above it. A bank, ice, a lily pad,
 swimming, a recent impulse or an unresolved block change breaks the sample.
 AquaRelay needs a verified palette with the liquid and air IDs mapped.
 
-The default action is an alert. Altay can also return the player to a
-previously verified landing when a setback threshold is configured.
+By default, Altay returns the player to the last safe ground position on
+the first violation. If no safe position remains, Cairn only alerts staff.
+AquaRelay also alerts staff without moving the player.
 
 ### NoFall A
 
@@ -325,7 +326,7 @@ a new measurement. Clock irregularities alone add no violations.
 ## Setbacks
 
 By default, Speed A returns the player to the last verified ground position
-at violation level 2. Fly A does so at level 1. AirJump A restores the
+at violation level 2. Fly A and Jesus A do so at level 1. AirJump A restores the
 position and fall distance from before the extra jump at level 1. Cairn
 rechecks collisions and support in loaded terrain before moving the player.
 If the destination is blocked, it tries earlier ground positions in the
