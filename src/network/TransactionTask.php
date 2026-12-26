@@ -47,13 +47,16 @@ final class TransactionTask extends Task{
 				$setback->resync(new AltayPlayer($player, $connection), $latency, $startNs);
 			}
 			$queue = $latency->getTransactions();
-			$queue->expire($startNs);
-			if($queue->getPendingCount() === 0){
-				//the probe can return before the player moves back
-				if(!$setback?->awaitsPosition()){
-					unset($this->waiting[$connection]);
+			//beginProbe expires the queue when it seals a new batch
+			if(!$queue->hasChanges()){
+				$queue->expire($startNs);
+				if($queue->getPendingCount() === 0){
+					//the probe can return before the player moves back
+					if(!$setback?->awaitsPosition()){
+						unset($this->waiting[$connection]);
+					}
+					continue;
 				}
-				continue;
 			}
 			//sending from the packet event itself would put the probe before the change
 			$id = $latency->beginProbe(hrtime(true));

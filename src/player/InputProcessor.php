@@ -27,6 +27,7 @@ final class InputProcessor{
 	public function __construct(private ViolationPolicy $violations, private Profiler $profiler){}
 
 	public function input(PlayerView $player, PlayerSession $session, Input $input, CairnConfig $config, int $nowNs, bool $movementKnown = true, bool $velocityKnown = true, bool $combat = true, bool $cancelMovement = true, bool $usingItemKnown = true, bool $fallKnown = true) : bool{
+		$profile = $this->profiler->isEnabled();
 		$latency = $session->getLatency();
 		$cancel = false;
 		$failed = $session->recordInput($input->tick, $nowNs);
@@ -37,7 +38,7 @@ final class InputProcessor{
 			$session->getFallObservation()?->reset();
 			return true;
 		}
-		if($this->profiler->isEnabled()){
+		if($profile){
 			$this->profiler->record(InputRateCheck::NAME, hrtime(true) - $nowNs);
 		}
 		if($failed && $this->violations->handle($player, $session, InputRateCheck::NAME, $config->inputRate, $nowNs)){
@@ -50,7 +51,7 @@ final class InputProcessor{
 			if($cancel){
 				$movement->discardInput();
 			}else{
-				$startNs = $this->profiler->isEnabled() ? hrtime(true) : null;
+				$startNs = $profile ? hrtime(true) : null;
 				$check = $movement->recordInput($player, $latency, $sequence, $nowNs);
 				if($check !== null){
 					$rules = match($check){
@@ -74,7 +75,7 @@ final class InputProcessor{
 			if($cancel){
 				$velocity->discard();
 			}else{
-				$startNs = $this->profiler->isEnabled() ? hrtime(true) : null;
+				$startNs = $profile ? hrtime(true) : null;
 				foreach($velocity->recordInput($player, $input, $latency, $sequence, $nowNs) as $name => $detail){
 					$rules = $name === VelocityAxisCheck::HORIZONTAL ? $config->velocityA : $config->velocityB;
 					if($this->violations->handle($player, $session, $name, $rules, $nowNs, $detail) && $cancelMovement){
@@ -128,7 +129,7 @@ final class InputProcessor{
 				$aim->reset();
 				return $cancel;
 			}
-			$startNs = $this->profiler->isEnabled() ? hrtime(true) : null;
+			$startNs = $profile ? hrtime(true) : null;
 			$aim->recordInput($sequence, $input->mode, $input->yaw, $input->pitch, $input->position, $nowNs);
 			if($startNs !== null){
 				$this->profiler->record(AimAssistCheck::NAME, hrtime(true) - $startNs);

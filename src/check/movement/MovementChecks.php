@@ -176,9 +176,8 @@ final class MovementChecks{
 		}
 		$state = $latency->getTransactions()->getConfirmed();
 		$mode = $state->getGameMode();
-		if(!$player->isAlive() || $player->isCreative() || $player->isRiding() || $player->isFlying() ||
-			$player->isSleeping() || !$player->hasBlockCollision() || $player->isGliding() ||
-			$mode === GameMode::CREATIVE || $mode === GameMode::SPECTATOR || !$feet->getWorld()->isInLoadedTerrain($feet)){
+		if(!$player->allowsMovementChecks() || $mode === GameMode::CREATIVE || $mode === GameMode::SPECTATOR ||
+			!$feet->getWorld()->isInLoadedTerrain($feet)){
 			$this->jesus?->reset();
 			$this->skipSpeed = $this->skipFly = 12;
 			$this->speed?->reset();

@@ -95,7 +95,7 @@ final class RelayPlayer implements PlayerView{
 		return $this->pose;
 	}
 
-	public function hasMovementState() : bool{
+	public function allowsMovementChecks() : bool{
 		return $this->hasPose() && $this->movement;
 	}
 
@@ -211,7 +211,7 @@ final class RelayPlayer implements PlayerView{
 	}
 
 	public function allowsFallObservation() : bool{
-		return $this->hasMovementState() && $this->state->playerState("emptyBoots") === true;
+		return $this->allowsMovementChecks() && $this->state->playerState("emptyBoots") === true;
 	}
 
 	public function kick(string $reason) : bool{

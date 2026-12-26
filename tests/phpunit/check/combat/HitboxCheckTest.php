@@ -56,6 +56,16 @@ final class HitboxCheckTest extends TestCase{
 		return $this->check->recordAttack(new AltayPlayer($this->player), AltayPlayer::actor($this->target), $this->latency, $this->now);
 	}
 
+	public function testFirstAttackAfterIdleInputGapIsUncertain() : void{
+		$this->confirm(0.7);
+		$this->input();
+		++$this->tick;
+		$this->input();
+		self::assertFalse($this->attack());
+		self::assertFalse($this->input());
+		self::assertTrue($this->attack());
+	}
+
 	/** @return iterable<string, array{int, float, bool}> */
 	public static function edges() : iterable{
 		foreach([InputMode::MOUSE_KEYBOARD, InputMode::GAME_PAD, InputMode::TOUCHSCREEN] as $mode){

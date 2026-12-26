@@ -16,7 +16,7 @@ $world = new SimulatedWorld();
 $clients = [];
 for($i = 0; $i < 100; ++$i){
 	$player = new SimulatedPlayer("Player$i", $world);
-	$clients[] = [$player, new SimulatedConnection($player), new LatencyTracker(), new MovementChecks(true, true, true)];
+	$clients[] = [$player, new SimulatedConnection($player), new LatencyTracker(), new MovementChecks(true, true, true, true)];
 }
 
 $samples = [];

@@ -125,6 +125,12 @@ final readonly class AltayPlayer implements CorrectablePlayer{
 		return $this->player->hasGravity();
 	}
 
+	public function allowsMovementChecks() : bool{
+		$p = $this->player;
+		return $p->isAlive() && !$p->isCreative() && !$p->isRiding() && !$p->isFlying() &&
+			!$p->isSleeping() && $p->hasBlockCollision() && !$p->isGliding();
+	}
+
 	public function allowsFallObservation() : bool{
 		$p = $this->player;
 		if(!$p->isAlive() || $p->isCreative() || $p->getAllowFlight() || $p->isFlying() || $p->isRiding() ||

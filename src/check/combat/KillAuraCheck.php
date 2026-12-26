@@ -75,6 +75,12 @@ final class KillAuraCheck{
 		if($this->evidence !== 0 && $frame->timeNs - $this->lastEvidenceNs > self::MAX_ATTACK_GAP_NS){
 			$this->evidence = $this->multiEvidence = 0;
 		}
+		//without evidence to invalidate, continuity only matters when an attack arrives
+		if($this->pending === null && $this->evidence === 0 && $this->targets === [] && $this->multiEvidence === 0){
+			$this->previous = $this->input;
+			$this->input = $frame;
+			return false;
+		}
 		$failed = false;
 		$last = $this->input;
 		if($last !== null){
@@ -105,7 +111,7 @@ final class KillAuraCheck{
 		$frame = $this->input;
 		$last = $this->previous;
 		$probe = $latency->getLastConfirmedSendNs($nowNs);
-		if($frame === null || $last === null || $nowNs - $frame->timeNs > AttackFrame::MAX_AGE_NS ||
+		if($frame === null || $last === null || !$frame->follows($last) || $nowNs - $frame->timeNs > AttackFrame::MAX_AGE_NS ||
 			$probe === null || $nowNs - $probe > 3_000_000_000 || $latency->getReachWindowNs($nowNs) === null ||
 			$player->isSpectator() || $player->isRiding() || $player->getId() === $target->id){
 			return false;

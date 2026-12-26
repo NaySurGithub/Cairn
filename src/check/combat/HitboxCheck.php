@@ -53,6 +53,13 @@ final class HitboxCheck{
 			$this->reset();
 			return false;
 		}
+		//without evidence to invalidate, continuity only matters when an attack arrives
+		if($this->pending === null && $this->evidence === 0){
+			$this->targetId = null;
+			$this->previous = $this->input;
+			$this->input = $frame;
+			return false;
+		}
 		$failed = false;
 		$last = $this->input;
 		if($last !== null){
@@ -84,7 +91,7 @@ final class HitboxCheck{
 		$frame = $this->input;
 		$last = $this->previous;
 		$probe = $latency->getLastConfirmedSendNs($nowNs);
-		if($frame === null || $last === null || $nowNs - $frame->timeNs > AttackFrame::MAX_AGE_NS ||
+		if($frame === null || $last === null || !$frame->follows($last) || $nowNs - $frame->timeNs > AttackFrame::MAX_AGE_NS ||
 			$probe === null || $nowNs - $probe > 3_000_000_000 || $latency->getReachWindowNs($nowNs) === null ||
 			$player->getId() === $target->id || $player->isSpectator() || $player->isRiding()){
 			return false;

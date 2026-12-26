@@ -430,7 +430,7 @@ final class RelayListener implements Listener{
 			return;
 		}
 		$normal = $normal && $context->acceptsPosition($position);
-		$grounded = $view->beginInput($nowNs, $pose && $normal && $view->hasMovementState());
+		$grounded = $view->beginInput($nowNs, $pose && $normal && $view->allowsMovementChecks());
 		if($this->inputs->input(
 			$view, $core, $input, $this->config, $nowNs, movementKnown: $grounded !== null, velocityKnown: false,
 			combat: $combat && $normal, cancelMovement: false,

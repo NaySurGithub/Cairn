@@ -47,6 +47,8 @@ interface PlayerView{
 
 	public function hasGravity() : bool;
 
+	public function allowsMovementChecks() : bool;
+
 	public function allowsFallObservation() : bool;
 
 	public function getAllowFlight() : bool;

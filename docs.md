@@ -408,9 +408,9 @@ Run `php tests/benchmarks/reach.php` to time Reach A with 100 inputs and 50
 attacks per tick at a simulated two-second round trip. The timer excludes
 building the transaction history, event dispatch and violation handling.
 
-Run `php tests/benchmarks/movement.php` to time Speed A, Fly A and AirJump A with
+Run `php tests/benchmarks/movement.php` to time Speed A, Fly A, AirJump A and Jesus A with
 100 simulated players sprinting and jumping at a two-second round trip.
-The benchmark uses a stub world and times just the three movement checks.
+The benchmark uses a stub world and times the four checks on dry terrain.
 
 Run `php tests/benchmarks/velocity.php` to time 100 simulated players taking
 one hit per second with a two-second round trip. It includes the probes,

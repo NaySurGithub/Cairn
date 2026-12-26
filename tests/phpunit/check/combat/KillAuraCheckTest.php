@@ -59,6 +59,16 @@ final class KillAuraCheckTest extends TestCase{
 		return $this->check->recordAttack(new AltayPlayer($this->player), AltayPlayer::actor($this->target), $this->latency, $this->now);
 	}
 
+	public function testFirstAttackAfterIdleInputGapIsUncertain() : void{
+		$this->confirm(new Vector3(0, 65.621, -2.5));
+		$this->input();
+		++$this->sequence;
+		$this->input();
+		self::assertFalse($this->attack());
+		self::assertFalse($this->input());
+		self::assertTrue($this->attack());
+	}
+
 	/** @return iterable<string, array{int, bool}> */
 	public static function targets() : iterable{
 		foreach([InputMode::MOUSE_KEYBOARD, InputMode::GAME_PAD, InputMode::TOUCHSCREEN] as $mode){
