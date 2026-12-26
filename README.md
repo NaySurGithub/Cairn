@@ -228,6 +228,11 @@ The target for 100 players is 2.5 ms at p99, or 5% of a 50 ms tick. Run
 accelerated loop uses wall time for probes, so it processes fewer ACKs per
 tick. Compare results on the same hardware with the same PHP settings.
 
+Add `--world` to exercise ground movement with changing positions and camera
+angles in a loaded stub world. CI also runs `composer benchmark:jit -- --realtime --100 --world`
+with PHP's tracing JIT requested. Check the reported JIT status because some
+server builds lack JIT support. Neither scenario includes attack events.
+
 Run `php tests/benchmarks/reach.php` to time Reach A with 100 inputs and 50
 attacks per tick at a simulated two-second round trip. The timer excludes
 building the transaction history, event dispatch and violation handling.

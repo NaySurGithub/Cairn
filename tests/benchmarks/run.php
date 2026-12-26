@@ -6,6 +6,7 @@ use cairn\tests\fixture\Environment;
 use cairn\tests\fixture\SimulatedConnection;
 use cairn\tests\fixture\SimulatedInput;
 use cairn\tests\fixture\SimulatedPlayer;
+use cairn\tests\fixture\SimulatedWorld;
 use pocketmine\entity\Location;
 use pocketmine\event\entity\EntityMotionEvent;
 use pocketmine\event\player\PlayerJoinEvent;
@@ -22,7 +23,8 @@ require dirname(__DIR__, 2) . "/vendor/autoload.php";
 
 const TICK_BUDGET_MS = 2.5;
 
-function benchmark(int $count, bool $realtime) : void{
+function benchmark(int $count, bool $realtime, bool $movement) : void{
+	$world = $movement ? new SimulatedWorld() : null;
 	$settings = Environment::settings();
 	if(!$realtime){
 		//the accelerated loop can run thousands of client ticks per second
@@ -35,7 +37,7 @@ function benchmark(int $count, bool $realtime) : void{
 	$clients = [];
 	$motion = new Vector3(0.2, 0.4, 0);
 	for($i = 0; $i < $count; ++$i){
-		$player = new SimulatedPlayer("Player$i");
+		$player = new SimulatedPlayer("Player$i", $world);
 		(new PlayerJoinEvent($player, ""))->call();
 		$clients[] = [$player, new SimulatedConnection($player)];
 	}
@@ -54,9 +56,11 @@ function benchmark(int $count, bool $realtime) : void{
 	$replies = [];
 	$acknowledged = 0;
 	for($tick = 0; $tick < $warmup + $duration; ++$tick){
-		$from = new Location($tick * 0.2, 64, 0, null, 0, 0);
-		$to = new Location(($tick + 1) * 0.2, 64, 0, null, 0, 0);
-		$packet = new SimulatedInput($tick);
+		$from = new Location($tick * 0.2, 64, 0, $world, 0, 0);
+		$to = new Location(($tick + 1) * 0.2, 64, 0, $world, 0, 0);
+		$packet = $movement ?
+			new SimulatedInput($tick, testYaw: $tick * 0.15, testPosition: new Vector3($to->x, 65.621, 0)) :
+			new SimulatedInput($tick);
 		$start = hrtime(true);
 		$plugin->getScheduler()->mainThreadHeartbeat($tick);
 		foreach($replies[$tick] ?? [] as [$target, $id]){
@@ -76,6 +80,9 @@ function benchmark(int $count, bool $realtime) : void{
 			(new DataPacketDecodeEvent($connection, $packet->pid(), ""))->call();
 			(new DataPacketReceiveEvent($connection, $packet))->call();
 			(new PlayerMoveEvent($player, $from, $to))->call();
+			if($movement){
+				$player->feet = $to;
+			}
 			$move = MoveActorAbsolutePacket::create($player->getId(), $to, 0, 0, 0, 1);
 			(new DataPacketSendEvent($viewers, [$move]))->call();
 			if(($tick + $index) % 20 === 0){
@@ -96,6 +103,10 @@ function benchmark(int $count, bool $realtime) : void{
 		}
 	}
 	Environment::disable($plugin);
+	//allow the scheduler one extra tick to cross the 100 ms probe interval
+	if($realtime && $acknowledged < $count * intdiv($warmup + $duration - 40, 3)){
+		throw new RuntimeException("Too few ACKs for the simulated transaction load");
+	}
 	sort($samples, SORT_NUMERIC);
 	$p99 = $samples[(int) ceil($duration * 0.99) - 1];
 	printf("%3d players   mean %.3f ms   p99 %.3f ms   %.2f%% of 50 ms at p99   %d ACKs\n",
@@ -106,9 +117,13 @@ function benchmark(int $count, bool $realtime) : void{
 }
 
 $realtime = in_array("--realtime", $argv, true);
-echo "Altay events, eight viewers per player, replies after 40 ticks. No transport, physics or terrain.\n";
+$movement = in_array("--world", $argv, true);
+$jitStatus = function_exists("opcache_get_status") ? (opcache_get_status(false)["jit"] ?? null) : null;
+$jit = is_array($jitStatus) && ($jitStatus["on"] ?? false) === true;
+printf("PHP %s, JIT %s. Altay events, eight viewers per player, replies after 40 ticks. No transport or physics.\n", PHP_VERSION, $jit ? "on" : "off");
+echo $movement ? "Walking and turning in a simulated world.\n" : "Event dispatch without a loaded world.\n";
 echo $realtime ? "20 TPS, 200 samples after warmup.\n" : "Accelerated, 1000 samples after warmup.\n";
 $counts = in_array("--100", $argv, true) ? [100] : [50, 100, 200];
 foreach($counts as $count){
-	benchmark($count, $realtime);
+	benchmark($count, $realtime, $movement);
 }

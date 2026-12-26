@@ -6,30 +6,11 @@ use cairn\check\movement\MovementChecks;
 use cairn\network\LatencyTracker;
 use cairn\tests\fixture\SimulatedConnection;
 use cairn\tests\fixture\SimulatedPlayer;
-use pocketmine\block\Air;
-use pocketmine\block\Block;
-use pocketmine\math\Vector3;
-use pocketmine\world\World;
+use cairn\tests\fixture\SimulatedWorld;
 
 require dirname(__DIR__, 2) . "/vendor/autoload.php";
 
-$world = new class extends World{
-	private Air $air;
-
-	public function __construct(){
-		$this->air = (new ReflectionClass(Air::class))->newInstanceWithoutConstructor();
-	}
-
-	public function isLoaded() : bool{ return true; }
-
-	public function isChunkLoaded(int $x, int $z) : bool{ return true; }
-
-	public function isInLoadedTerrain(Vector3 $pos) : bool{ return true; }
-
-	public function getBlockAt(int $x, int $y, int $z, bool $cached = true, bool $addToCache = true) : Block{
-		return $this->air;
-	}
-};
+$world = new SimulatedWorld();
 
 $clients = [];
 for($i = 0; $i < 100; ++$i){

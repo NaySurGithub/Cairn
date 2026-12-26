@@ -35,6 +35,7 @@
       "analyse": "phpstan analyse --no-progress --memory-limit=512M",
       "cs": "php-cs-fixer check --diff",
       "check": ["@test", "@analyse", "@cs"],
-      "benchmark": "@php -d opcache.enable_cli=1 tests/benchmarks/run.php"
+      "benchmark": "@php -d opcache.enable_cli=1 tests/benchmarks/run.php",
+      "benchmark:jit": "@php -d opcache.enable_cli=1 -d opcache.jit_buffer_size=128M -d opcache.jit=tracing tests/benchmarks/run.php"
    }
 }
