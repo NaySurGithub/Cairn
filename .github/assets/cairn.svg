@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="208" viewBox="0 0 480 104" role="img" aria-labelledby="title description">
+  <title id="title">Cairn</title>
+  <desc id="description">Bedrock anti-cheat for Altay. A stack of stones overlooks a mountain valley at sunset.</desc>
+  <defs>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop stop-color="#142639"/>
+      <stop offset=".48" stop-color="#465269"/>
+      <stop offset=".85" stop-color="#ec906e"/>
+    </linearGradient>
+    <linearGradient id="shade">
+      <stop stop-color="#0e1c2a"/>
+      <stop offset=".32" stop-color="#102131" stop-opacity=".96"/>
+      <stop offset=".64" stop-color="#102131" stop-opacity="0"/>
+    </linearGradient>
+    <radialGradient id="glow">
+      <stop stop-color="#ffab70" stop-opacity=".95"/>
+      <stop offset="1" stop-color="#f8825f" stop-opacity="0"/>
+    </radialGradient>
+    <path id="pine" d="M0 0v-5h-5v-2h2v-3h-1v-1h2v-3h-1v-1h2v-4h1v-3h1v3h1v4h2v1H3v3h2v1H4v3h2v2H1v5z"/>
+    <clipPath id="frame"><rect width="480" height="104" rx="6"/></clipPath>
+  </defs>
+  <g clip-path="url(#frame)">
+    <path fill="url(#sky)" d="M0 0h480v104H0z"/>
+    <ellipse cx="355" cy="51" rx="105" ry="78" fill="url(#glow)"/>
+    <g shape-rendering="crispEdges">
+      <path fill="#ffe2b1" d="M350 30h10v2h5v2h3v3h3v5h2v11h-2v5h-3v3h-3v2h-5v2h-10v-2h-5v-2h-3v-3h-3v-5h-2V42h2v-5h3v-3h3v-2h5z"/>
+      <path fill="#ffc093" d="M329 46h24v1h-24zm27 6h29v2h-29zm-38 4h27v1h-27zm68-22h20v1h-20zm-92 3h31v1h-31zm12-3h12v1h-12z"/>
+      <path fill="#ffe5c0" d="M273 17h1v1h-1zm-29 11h1v1h-1zm56-18h1v1h-1zm11 12h1v1h-1zm69-9h1v1h-1zm67 12h1v1h-1zm-115-9h1v3h-1zm-1 1h3v1h-3zm86-9h1v1h-1z"/>
+      <path fill="#8d646a" d="M161 92V53h69v-9h12v4h7v4h10v4h11v5h17v-6h10v-4h8v-4h8v4h6v4h6v4h6v4h12v4h16v-4h7v-4h10v-5h8v-4h15v-6h19v48z"/>
+      <path fill="#48516a" d="M157 92V47h70v-4h8v-6h7v-5h8v5h5v5h6v6h7v4h5v5h8v4h7v4h10v5h9v4h18v5h23v-5h16v-4h15v-6h10v-9h12v-8h14v-5h14v-6h6v-6h7v-5h6v-6h9v6h6v6h8v5h7v-4h12v72H157z"/>
+      <path fill="#efaa85" d="M242 32h8v5h5v5h6v6h7v4h-11v-4h-5v-4h-5v-7h-5zm196-13h9v6h-5v7h-7v6h-11v-3h5v-5h3v-5h6z"/>
+      <path fill="#2c3c52" d="M136 104V50h84v5h22v4h14v7h12v5h16v5h16v5h23v4h19v-3h15v-4h18v-5h14v-7h19v-8h17v-4h13v-6h15v-5h11v-6h16v67z"/>
+      <g fill="#203044">
+        <use href="#pine" transform="translate(260 82) scale(1.15)"/>
+        <use href="#pine" transform="translate(272 85) scale(.8)"/>
+        <use href="#pine" transform="translate(281 90) scale(.95)"/>
+        <use href="#pine" transform="translate(294 92) scale(.65)"/>
+        <use href="#pine" transform="translate(365 87) scale(.6)"/>
+        <use href="#pine" transform="translate(454 64) scale(1.3)"/>
+        <use href="#pine" transform="translate(468 66) scale(1.8)"/>
+        <path d="M196 104V68h57v10h15v4h12v4h16v4h16v4h19v5h40v5z"/>
+      </g>
+      <path fill="#101e2c" d="M0 104V69h228v9h17v5h10v4h15v4h13v5h12v4h16v4zm333 0v-5h12v-4h11v-5h12v-7h-5v-5h6v-4h12v-2h42v3h15v-4h14v-5h13v-5h15v43z"/>
+      <path fill="#785961" d="M363 78h6v-4h12v-2h42v2h-38v2h-14v3h-8zm5 5h7v5h-3v3h-6v-2h2z"/>
+      <path fill="#efa777" d="M369 74h13v1h-13zm-6 4h7v1h-7zm18-6h13v1h-13z"/>
+      <g fill="#142331">
+        <path d="M380 72v-5h4v-4h9v-2h17v2h7v3h3v6z"/>
+        <path d="M386 61v-4h4v-4h6v-2h13v2h5v3h2v5z"/>
+        <path d="M391 51v-5h3v-3h13v2h4v6z"/>
+        <path d="M395 43v-5h3v-2h6v2h3v5z"/>
+      </g>
+      <path fill="#795d61" d="M380 72v-5h4v-4h9v-2h17v2h-11v2h-8v4h-5v3zm6-11v-4h4v-4h6v-2h13v2h-9v2h-5v3h-4v3zm5-10v-5h3v-3h13v2h-8v2h-4v4zm4-8v-5h3v-2h6v2h-4v2h-2v3z"/>
+      <path fill="#ffc390" d="M380 67h5v1h-5zm4-4h10v1h-10zm2-6h5v1h-5zm4-4h7v1h-7zm1-7h4v1h-4zm3-3h9v1h-9zm1-5h4v1h-4z"/>
+      <g fill="#101e2c">
+        <use href="#pine" transform="translate(230 80) scale(1.85)"/>
+        <use href="#pine" transform="translate(245 86) scale(1.35)"/>
+        <use href="#pine" transform="translate(437 77) scale(1.45)"/>
+        <use href="#pine" transform="translate(477 72) scale(2.4)"/>
+      </g>
+    </g>
+    <path fill="url(#shade)" d="M0 0h480v104H0z"/>
+    <g font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif">
+      <text x="26" y="58" font-size="41" font-weight="750" letter-spacing="-1.7" fill="#fff5e3">Cairn</text>
+      <text x="28" y="77" font-size="11.5" font-weight="500" fill="#cedce8">Bedrock anti-cheat for Altay</text>
+    </g>
+  </g>
+</svg>
