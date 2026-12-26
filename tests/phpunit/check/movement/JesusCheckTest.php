@@ -46,7 +46,7 @@ final class JesusCheckTest extends TestCase{
 			yield $case => [$case, true];
 		}
 		foreach(["shore", "ice", "obstruction", "submerged", "bobbing", "swimming", "vehicle", "flight", "creative",
-			"stationary", "brief", "motion", "levitation", "unknown", "no reply", "unconfirmed", "disabled"] as $case){
+			"stationary", "brief", "motion", "boost", "levitation", "unknown", "no reply", "unconfirmed", "disabled"] as $case){
 			yield $case => [$case, false];
 		}
 	}
@@ -79,7 +79,9 @@ final class JesusCheckTest extends TestCase{
 		if($case !== "no reply"){
 			self::assertTrue($this->latency->acknowledge($id, 2_000_000_000));
 		}
-		if($case === "motion"){
+		if($case === "boost"){
+			$this->checks->boost(-1, 25);
+		}elseif($case === "motion"){
 			$this->checks->recordMotion(new Vector3(0.1, 0.4, 0), 2_000_000_000);
 		}elseif($case === "unconfirmed"){
 			for($x = -2; $x < 6; ++$x){

@@ -36,6 +36,7 @@ final class MovementChecks{
 	private bool $grounded = false;
 	private int $skipSpeed = 0;
 	private int $skipFly = 0;
+	private int $boostTicks = 0;
 	private ?int $syncNs = null;
 	private ?int $motionNs = null;
 	private int $motionTicks = 0;
@@ -90,7 +91,7 @@ final class MovementChecks{
 		$this->discardInput();
 		$this->setback->reset();
 		$this->takeoffJump = 0.0;
-		$this->skipSpeed = $this->skipFly = 0;
+		$this->skipSpeed = $this->skipFly = $this->boostTicks = 0;
 		$this->motionTicks = $this->verticalTicks = 0;
 		$this->horizontalImpulse = 0.0;
 		$this->syncNs = $this->motionNs = null;
@@ -106,7 +107,7 @@ final class MovementChecks{
 
 	public function boost(int $nowNs, int $duration) : void{
 		$this->synchronize($nowNs);
-		$this->skipSpeed = $this->skipFly = min(200, max(12, $duration + 12));
+		$this->skipSpeed = $this->skipFly = $this->boostTicks = min(200, max(12, $duration + 12));
 	}
 
 	public function recordMotion(Vector3 $motion, int $nowNs) : void{
@@ -208,7 +209,9 @@ final class MovementChecks{
 			}
 		}
 
-		if($this->jesus !== null && $this->motionTicks === 0 && $this->verticalTicks === 0 &&
+		if($this->boostTicks > 0){
+			--$this->boostTicks;
+		}elseif($this->jesus !== null && $this->motionTicks === 0 && $this->verticalTicks === 0 &&
 			$this->jesus->record($player, $latency, $feet, $horizontal, $dy, $tick, $nowNs)){
 			$this->resetVertical();
 			return JesusCheck::NAME;
