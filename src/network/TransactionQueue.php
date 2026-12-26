@@ -15,7 +15,7 @@ final class TransactionQueue{
 	public const INTERPOLATION_NS = 250_000_000;
 	public const HISTORY_NS = 1_000_000_000;
 
-	/** @var array<int, array{int, TransactionBatch}> */
+	/** @var array<int, TransactionBatch> */
 	private array $recent = [];
 	private ?TransactionBatch $staged = null;
 	/** @var array<int, TransactionBatch> server send time of the following probe => changes */
@@ -65,8 +65,8 @@ final class TransactionQueue{
 				return true;
 			}
 		}
-		foreach($this->recent as [$time, $batch]){
-			if($nowNs - $time <= $historyNs && ($batch->clearBlocks || isset($batch->blocks[$key]) || isset($batch->blocks[$liquid]))){
+		foreach($this->recent as $batch){
+			if($nowNs - $batch->acknowledgedNs <= $historyNs && ($batch->clearBlocks || isset($batch->blocks[$key]) || isset($batch->blocks[$liquid]))){
 				return true;
 			}
 		}
@@ -107,7 +107,7 @@ final class TransactionQueue{
 		}
 		//reuse the last target's pending updates only while the whole interval is still visible
 		$reuse = $this->boundsActor === $id && (isset($this->pending[$this->boundsStart]) ||
-			(isset($this->recent[$this->boundsStart]) && $nowNs - $this->recent[$this->boundsStart][0] <= $windowNs &&
+			(isset($this->recent[$this->boundsStart]) && $nowNs - $this->recent[$this->boundsStart]->acknowledgedNs <= $windowNs &&
 				array_key_last($this->recent) <= $this->boundsEnd));
 		if($reuse && $this->pendingBounds !== null){
 			$bounds = clone $this->pendingBounds;
@@ -132,8 +132,8 @@ final class TransactionQueue{
 			$this->boundsActor = $id;
 			$this->pendingBounds = clone $bounds;
 		}
-		foreach($this->recent as $time => [$ackNs, $batch]){
-			if(($start === null || $time < $start || $time > $end) && $nowNs - $ackNs <= $windowNs && !$batch->includeActor($id, $bounds)){
+		foreach($this->recent as $time => $batch){
+			if(($start === null || $time < $start || $time > $end) && $nowNs - $batch->acknowledgedNs <= $windowNs && !$batch->includeActor($id, $bounds)){
 				return null;
 			}
 		}
@@ -145,8 +145,8 @@ final class TransactionQueue{
 	 * @return \Generator<int, Vector3>
 	 */
 	public function getPreviousPositions(int $id, int $nowNs, int $windowNs, int $maxAgeNs) : \Generator{
-		foreach(array_reverse($this->recent) as [$ackNs, $batch]){
-			$age = $nowNs - $ackNs;
+		foreach(array_reverse($this->recent) as $batch){
+			$age = $nowNs - $batch->acknowledgedNs;
 			if($age > $maxAgeNs || !$batch->isActorHistoryValid($id)){
 				break;
 			}
@@ -164,17 +164,11 @@ final class TransactionQueue{
 	}
 
 	public function expire(int $nowNs) : void{
-		foreach($this->recent as $key => [$time]){
-			if($nowNs - $time <= self::HISTORY_NS){
-				break;
-			}
+		while(($key = array_key_first($this->recent)) !== null && $nowNs - $this->recent[$key]->acknowledgedNs > self::HISTORY_NS){
 			unset($this->recent[$key]);
 		}
 		$lost = false;
-		foreach($this->pending as $time => $batch){
-			if($nowNs - $time < LatencyTracker::TIMEOUT_NS){
-				break;
-			}
+		while(($time = array_key_first($this->pending)) !== null && $nowNs - $time >= LatencyTracker::TIMEOUT_NS){
 			unset($this->pending[$time]);
 			++$this->expired;
 			$lost = true;
@@ -190,12 +184,12 @@ final class TransactionQueue{
 	public function acknowledge(int $sentNs, int $nowNs) : void{
 		$this->expire($nowNs);
 		//the game channel is ordered. a later reply also covers earlier batches
-		foreach($this->pending as $time => $batch){
-			if($time > $sentNs){
-				break;
-			}
+		//unsetting during foreach would copy the entire queue on each reply
+		while(($time = array_key_first($this->pending)) !== null && $time <= $sentNs){
+			$batch = $this->pending[$time];
 			$this->confirmed->apply($batch, $time);
-			$this->recent[$time] = [$nowNs, $batch];
+			$batch->acknowledgedNs = $nowNs;
+			$this->recent[$time] = $batch;
 			unset($this->pending[$time]);
 		}
 	}

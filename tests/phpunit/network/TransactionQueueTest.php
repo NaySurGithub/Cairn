@@ -53,6 +53,27 @@ final class TransactionQueueTest extends TestCase{
 		self::assertNull($queue->getActorBounds(1, 1_000_000_000));
 	}
 
+	public function testHistoryExpiresFromReplyTimeForAllCoveredBatches() : void{
+		$queue = $this->latency->getTransactions();
+		$queue->changes()->setBlock(1, 64, 0, 0, 1);
+		$this->probe(0);
+		$queue->changes()->setBlock(2, 64, 0, 0, 2);
+		$probe = $this->probe(100_000_000);
+		$queue->changes()->setBlock(3, 64, 0, 0, 3);
+		$this->probe(200_000_000);
+		self::assertTrue($this->latency->acknowledge($probe, 2_100_000_000));
+		$queue->expire(3_100_000_000);
+		foreach([1, 2] as $x){
+			self::assertTrue($queue->hasUnsettledBlock($x, 64, 0, 3_100_000_000, 1_000_000_000));
+		}
+		$queue->expire(3_100_000_001);
+		foreach([1, 2] as $x){
+			self::assertFalse($queue->hasUnsettledBlock($x, 64, 0, 3_100_000_001, 2_000_000_000));
+		}
+		self::assertTrue($queue->hasUnsettledBlock(3, 64, 0, 3_100_000_001));
+		self::assertSame(1, $queue->getPendingCount());
+	}
+
 	public function testOrderedRepliesAndUnsealedChanges() : void{
 		$queue = $this->latency->getTransactions();
 		$early = $this->probe(0);

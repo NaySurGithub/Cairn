@@ -14,6 +14,7 @@ use function count;
  * @internal
  */
 final class TransactionBatch{
+	public int $acknowledgedNs;
 	public ?Vector3 $motion = null;
 	public ?Vector3 $correction = null;
 	public ?int $gameMode = null;

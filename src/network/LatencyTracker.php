@@ -7,6 +7,7 @@ namespace cairn\network;
 use pocketmine\network\mcpe\NetworkSession;
 use pocketmine\network\mcpe\protocol\NetworkStackLatencyPacket;
 use function abs;
+use function array_key_first;
 use function intdiv;
 use function max;
 use function min;
@@ -52,10 +53,7 @@ final class LatencyTracker{
 		}
 		$this->lastProbeNs = $nowNs;
 		$this->transactions->expire($nowNs);
-		foreach($this->pending as $id => $sentNs){
-			if($nowNs - $sentNs < self::TIMEOUT_NS){
-				break;
-			}
+		while(($id = array_key_first($this->pending)) !== null && $nowNs - $this->pending[$id] >= self::TIMEOUT_NS){
 			unset($this->pending[$id]);
 		}
 
