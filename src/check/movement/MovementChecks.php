@@ -23,6 +23,7 @@ use function sqrt;
 final class MovementChecks{
 	private MovementSetback $setback;
 	private float $takeoffJump = 0.0;
+	private bool $verticalActive = false;
 	private float $lastFallDistance = 0.0;
 	private ?SpeedCheck $speed;
 	private ?FlyCheck $fly;
@@ -65,6 +66,10 @@ final class MovementChecks{
 	}
 
 	private function resetVertical() : void{
+		if(!$this->verticalActive){
+			return;
+		}
+		$this->verticalActive = false;
 		$this->setback->recordJump(null);
 		$this->lastFallDistance = 0.0;
 		$this->airJump?->reset();
@@ -158,7 +163,7 @@ final class MovementChecks{
 			$this->reset();
 			return null;
 		}
-		if($last !== null && ($gap !== 1 || $elapsed > 250_000_000 + $latency->getJitterAllowanceNs($nowNs))){
+		if($last !== null && ($gap !== 1 || ($elapsed > 250_000_000 && $elapsed > 250_000_000 + $latency->getJitterAllowanceNs($nowNs)))){
 			++$this->gaps;
 			$this->discardInput();
 			return null;
@@ -246,11 +251,12 @@ final class MovementChecks{
 		}elseif($this->motionTicks === 0){
 			$this->setback->recordGround($feet);
 		}
-		if($this->skipFly > 0 || $this->verticalTicks > 0 || !$player->hasGravity() ||
+		if($grounded || $this->skipFly > 0 || $this->verticalTicks > 0 || !$player->hasGravity() ||
 			$player->getAllowFlight() || $state->getEffectAmplifier(EffectIds::LEVITATION, $effectNs) !== null){
 			$this->skipFly = max(0, $this->skipFly - 1);
 			$this->resetVertical();
-		}elseif($this->airJump !== null && !$grounded){
+		}elseif($this->airJump !== null){
+			$this->verticalActive = true;
 			$level = ($state->getEffectAmplifier(EffectIds::JUMP_BOOST, $effectNs) ?? -1) + 1;
 			$jump = max($player->getJumpVelocity(), 0.42 + 0.1 * $level);
 			$precision = abs($feet->y) / 8_388_608.0;

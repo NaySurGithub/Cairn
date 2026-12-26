@@ -278,8 +278,7 @@ final class PlayerSession{
 			++$this->irregularInputs;
 			$this->autoClicker?->reset();
 			if($tick > $this->lastInputTick && ($this->lastGapNs === null || $nowNs - $this->lastGapNs >= 2_000_000_000)){
-				$this->attackTarget = null;
-		++$this->inputSequence;
+				++$this->inputSequence;
 			}
 			$this->lastGapNs = $nowNs;
 		}

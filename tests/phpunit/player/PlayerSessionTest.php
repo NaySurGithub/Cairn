@@ -32,6 +32,18 @@ final class PlayerSessionTest extends TestCase{
 		self::assertEquals(61, $session->getSetbackPosition()?->x);
 	}
 
+	public function testRetainedDeltaDoesNotChangeWhenHistoryWraps() : void{
+		$session = $this->makeSession();
+		$history = $session->getMovements();
+		$history->record(Vector3::zero(), new Vector3(1, 2, 3));
+		$delta = $history->getDelta();
+		for($i = 1; $i <= 16; ++$i){
+			$history->record(Vector3::zero(), new Vector3($i, 0, 0));
+		}
+		self::assertEquals(new Vector3(1, 2, 3), $delta);
+		self::assertEquals(new Vector3(16, 0, 0), $history->getDelta());
+	}
+
 	public function testResetPreservesViolationsAndAlerts() : void{
 		$session = $this->makeSession();
 		$session->toggleAlerts();

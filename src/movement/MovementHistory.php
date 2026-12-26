@@ -14,7 +14,10 @@ final class MovementHistory{
 	private int $next = 0;
 
 	public function record(Vector3 $from, Vector3 $to) : void{
-		$this->deltas[$this->next] = new Vector3($to->x - $from->x, $to->y - $from->y, $to->z - $from->z);
+		$delta = $this->deltas[$this->next] ??= Vector3::zero();
+		$delta->x = $to->x - $from->x;
+		$delta->y = $to->y - $from->y;
+		$delta->z = $to->z - $from->z;
 		$this->next = ($this->next + 1) % self::CAPACITY;
 	}
 

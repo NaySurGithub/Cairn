@@ -31,6 +31,7 @@ final class LatencyTracker{
 	private ?int $lastReplyNs = null;
 	private ?int $rttNs = null;
 	private int $jitterNs = 0;
+	private int $jitterAllowanceNs = 0;
 	private int $lastSampleNs = 0;
 
 	public function __construct(private bool $stagger = false){
@@ -105,6 +106,7 @@ final class LatencyTracker{
 			$this->jitterNs += intdiv(abs($errorNs) - $this->jitterNs, 4);
 			$this->rttNs += intdiv($errorNs, 8);
 		}
+		$this->jitterAllowanceNs = min(self::MAX_JITTER_ALLOWANCE_NS, 2 * $this->jitterNs);
 		$this->transactions->acknowledge($sentNs, $nowNs);
 		$this->scale = $scale;
 		$this->confirmedNs = $sentNs;
@@ -126,7 +128,7 @@ final class LatencyTracker{
 	}
 
 	public function getJitterAllowanceNs(int $nowNs) : int{
-		return min(self::MAX_JITTER_ALLOWANCE_NS, 2 * $this->getJitterNs($nowNs));
+		return $this->jitterAllowanceNs !== 0 && $this->isFresh($nowNs) ? $this->jitterAllowanceNs : 0;
 	}
 
 	public function getResyncIntervalNs(int $nowNs) : int{
