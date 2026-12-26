@@ -1,0 +1,24 @@
+name: Cairn
+main: cairn\Cairn
+src-namespace-prefix: cairn
+version: 0.1.0
+api: 5.46.0
+description: Anti-cheat plugin for Altay
+commands:
+  cairn:
+    description: Manage Cairn and inspect player violations
+    usage: "/cairn <alerts|info <player>|profile [on|off|reset]|reload>"
+    permission: cairn.command.alerts;cairn.command.info;cairn.command.profile;cairn.command.reload
+permissions:
+  cairn.command.alerts:
+    description: Subscribe to violation alerts
+    default: op
+  cairn.command.info:
+    description: Inspect a player's violations
+    default: op
+  cairn.command.profile:
+    description: View and control profiling
+    default: op
+  cairn.command.reload:
+    description: Reload Cairn's configuration
+    default: op

@@ -1,0 +1,24 @@
+name: CI
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        php: ["8.3", "8.4"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          coverage: none
+          tools: composer:v2
+      - run: composer validate --no-check-publish
+      # Altay's native server extensions are not used by the test environment.
+      - run: composer install --no-interaction --prefer-dist --ignore-platform-req='ext-*'
+      - run: composer check
+      - run: composer benchmark

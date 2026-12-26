@@ -1,0 +1,40 @@
+{
+   "name": "cairn/cairn",
+   "description": "Anti-cheat plugin for Altay",
+   "type": "project",
+   "require": {
+      "php": "^8.3",
+      "php-64bit": "*"
+   },
+   "require-dev": {
+      "altayofficial/altay": "5.46.0",
+      "phpstan/phpstan": "^2.1",
+      "phpstan/phpstan-phpunit": "^2.0",
+      "phpunit/phpunit": "^12.2",
+      "php-cs-fixer/shim": "^3.89",
+      "symfony/yaml": "^7.4"
+   },
+   "autoload": {
+      "psr-4": {
+         "cairn\\": "src/"
+      }
+   },
+   "autoload-dev": {
+      "psr-4": {
+         "cairn\\tests\\": "tests/phpunit/"
+      }
+   },
+   "config": {
+      "platform": {
+         "php": "8.3.0"
+      },
+      "sort-packages": true
+   },
+   "scripts": {
+      "test": "phpunit tests/phpunit",
+      "analyse": "phpstan analyse --no-progress --memory-limit=512M",
+      "cs": "php-cs-fixer check --diff",
+      "check": ["@test", "@analyse", "@cs"],
+      "benchmark": "@php -d opcache.enable_cli=1 tests/benchmarks/run.php"
+   }
+}

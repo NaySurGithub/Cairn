@@ -1,0 +1,155 @@
+<?php
+
+declare(strict_types=1);
+
+namespace cairn\tests\network;
+
+use cairn\config\CairnConfig;
+use cairn\network\LatencyTracker;
+use cairn\player\SessionManager;
+use cairn\tests\fixture\Environment;
+use cairn\tests\fixture\SimulatedConnection;
+use cairn\tests\fixture\SimulatedInput;
+use cairn\tests\fixture\SimulatedPlayer;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\TestCase;
+use pocketmine\event\player\PlayerJoinEvent;
+use pocketmine\event\server\DataPacketDecodeEvent;
+use pocketmine\event\server\DataPacketReceiveEvent;
+use pocketmine\network\mcpe\protocol\NetworkStackLatencyPacket;
+use pocketmine\world\Position;
+
+final class LatencyTrackerTest extends TestCase{
+	private SimulatedConnection $connection;
+
+	protected function setUp() : void{
+		$this->connection = new SimulatedConnection(new SimulatedPlayer("Tester"));
+	}
+
+	private function send(LatencyTracker $latency, int $nowNs) : int{
+		$latency->probe($this->connection, $nowNs);
+		return $this->connection->probeId ?? throw new \LogicException();
+	}
+
+	/** @return iterable<string, array{int}> */
+	public static function scales() : iterable{
+		yield "PS5" => [1_000];
+		yield "nanoseconds" => [1_000_000];
+		yield "direct echo" => [1];
+	}
+
+	#[DataProvider("scales")]
+	public function testMatchingScaleAndReplay(int $scale) : void{
+		$latency = new LatencyTracker();
+		$id = $this->send($latency, 0);
+		self::assertFalse($latency->acknowledge($id * $scale + 1, 1000));
+		self::assertTrue($latency->acknowledge($id * $scale, 2_000_000_000));
+		self::assertFalse($latency->acknowledge($id * $scale, 2_100_000_000));
+		self::assertSame(2_000_000_000, $latency->getRttNs(2_200_000_000));
+		$second = $this->send($latency, 2_500_000_000);
+		self::assertFalse($latency->acknowledge($second * ($scale === 1 ? 1000 : 1), 3_000_000_000));
+		self::assertTrue($latency->acknowledge($second * $scale, 4_500_000_000));
+		self::assertSame(0, $latency->getJitterNs(4_500_000_000));
+		self::assertNull($latency->getRttNs(12_500_000_000));
+	}
+
+	public function testOutOfOrderExpiredAndFailedProbes() : void{
+		$latency = new LatencyTracker();
+		$first = $this->send($latency, 0);
+		$latency->probe($this->connection, 499_999_999);
+		self::assertSame(1, $this->connection->probes);
+		$second = $this->send($latency, 500_000_000);
+		self::assertTrue($latency->acknowledge($second, 600_000_000));
+		self::assertFalse($latency->acknowledge($first, 650_000_000));
+		self::assertSame(500_000_000, $latency->getLastConfirmedSendNs(650_000_000));
+		$third = $this->send($latency, 1_000_000_000);
+		self::assertFalse($latency->acknowledge($third, 9_000_000_000));
+		self::assertNull($latency->getRttNs(9_000_000_000));
+		$this->connection->canSend = false;
+		$this->send($latency, 10_000_000_000);
+		self::assertFalse($latency->hasPending());
+	}
+
+	public function testJitterIsBoundedAndExpires() : void{
+		$latency = new LatencyTracker();
+		self::assertTrue($latency->acknowledge($this->send($latency, 0), 50_000_000));
+		$id = $this->send($latency, 500_000_000);
+		self::assertTrue($latency->acknowledge($id, 6_500_000_000));
+		self::assertSame(250_000_000, $latency->getJitterAllowanceNs(6_500_000_000));
+		self::assertSame(0, $latency->getJitterAllowanceNs(15_000_000_000));
+	}
+
+	public function testSlowOrMissingRepliesNeverDisableChecks() : void{
+		foreach([true, false] as $reply){
+			$manager = new SessionManager(CairnConfig::fromArray(Environment::settings()));
+			$player = $this->connection->getPlayer();
+			$session = $manager->add($player);
+			$latency = $session->getLatency();
+			$pending = [];
+			$reports = 0;
+			for($i = 0; $i < 1200; ++$i){
+				$nowNs = $i * 25_000_000;
+				if($i % 20 === 0){
+					$pending[$i + 80] = $this->send($latency, $nowNs);
+				}
+				if($reply && isset($pending[$i])){
+					self::assertTrue($latency->acknowledge($pending[$i] * 1000, $nowNs));
+				}
+				if($i % 80 === 0){
+					$session->reset($player->getPosition(), $nowNs);
+				}
+				if($session->recordInput(0, $nowNs)){
+					++$reports;
+				}
+			}
+			self::assertSame($reply ? 2_000_000_000 : null, $latency->getRttNs(30_000_000_000));
+			self::assertGreaterThan(0, $reports);
+		}
+	}
+
+	public function testPositionAtProbeDoesNotCrossTeleports() : void{
+		$manager = new SessionManager(CairnConfig::fromArray(Environment::settings()));
+		$player = $this->connection->getPlayer();
+		$session = $manager->add($player);
+		$latency = $session->getLatency();
+		$position = $player->getPosition();
+		$session->reset($position, 0);
+		$id = $this->send($latency, 1);
+		for($tick = 1; $tick <= 40; ++$tick){
+			$next = new Position($tick, 64, 0, null);
+			$session->recordMovement($position, $next, $tick * 50_000_000, true);
+			$position = $next;
+		}
+		self::assertTrue($latency->acknowledge($id * 1000, 2_000_000_001));
+		self::assertEquals(0, $session->getPositionAtLastAcknowledgedProbe(2_000_000_001)?->x);
+		$nextId = $this->send($latency, 2_100_000_000);
+		$session->reset($position, 2_200_000_000);
+		self::assertTrue($latency->acknowledge($nextId * 1000, 2_300_000_000));
+		self::assertNull($session->getPositionAtLastAcknowledgedProbe(2_300_000_000));
+	}
+
+	public function testAltayDecodeAndReceive() : void{
+		$plugin = Environment::enable(Environment::settings());
+		try{
+			(new PlayerJoinEvent($this->connection->getPlayer(), ""))->call();
+			(new DataPacketReceiveEvent($this->connection, new SimulatedInput(10)))->call();
+			$id = $this->connection->probeId;
+			self::assertNotNull($id);
+			$decode = new DataPacketDecodeEvent($this->connection, NetworkStackLatencyPacket::NETWORK_ID, "");
+			$decode->cancel();
+			$decode->call();
+			self::assertFalse($decode->isCancelled());
+			$foreign = new DataPacketReceiveEvent($this->connection, NetworkStackLatencyPacket::response(123));
+			$foreign->call();
+			self::assertFalse($foreign->isCancelled());
+			$reply = new DataPacketReceiveEvent($this->connection, NetworkStackLatencyPacket::request($id * 1000));
+			$reply->call();
+			self::assertTrue($reply->isCancelled());
+			$duplicate = new DataPacketReceiveEvent($this->connection, NetworkStackLatencyPacket::response($id * 1000));
+			$duplicate->call();
+			self::assertFalse($duplicate->isCancelled());
+		}finally{
+			Environment::disable($plugin);
+		}
+	}
+}

@@ -1,0 +1,184 @@
+<?php
+
+declare(strict_types=1);
+
+namespace cairn\tests\network;
+
+use cairn\network\LatencyTracker;
+use cairn\tests\fixture\SimulatedConnection;
+use cairn\tests\fixture\SimulatedPlayer;
+use PHPUnit\Framework\TestCase;
+use pocketmine\math\Vector3;
+
+final class TransactionQueueTest extends TestCase{
+	private SimulatedConnection $connection;
+	private LatencyTracker $latency;
+
+	protected function setUp() : void{
+		$this->connection = new SimulatedConnection(new SimulatedPlayer("Tester"));
+		$this->latency = new LatencyTracker();
+	}
+
+	private function probe(int $nowNs) : int{
+		$count = $this->connection->probes;
+		$this->latency->probe($this->connection, $nowNs);
+		self::assertSame($count + 1, $this->connection->probes);
+		return $this->connection->probeId ?? throw new \LogicException();
+	}
+
+	public function testBoundsAcrossBatchedRepliesAndWindowChanges() : void{
+		$queue = $this->latency->getTransactions();
+		$far = new Vector3(0, 64, 5);
+		$queue->recordActor(1, $far);
+		self::assertTrue($this->latency->acknowledge($this->probe(0), 1));
+		for($i = 1; $i <= 4; ++$i){
+			$queue->recordActor(1, $far);
+			$this->probe($i * 100_000_000);
+		}
+		$bounds = $queue->getActorBounds(1, 450_000_000) ?? throw new \LogicException();
+		$bounds->minZ = -100;
+		self::assertSame(5.0, $queue->getActorBounds(1, 460_000_000)?->minZ);
+		$queue->recordActor(1, new Vector3(0, 64, 2));
+		$queue->recordActor(1, $far);
+		self::assertTrue($this->latency->acknowledge($this->probe(500_000_000), 600_000_000));
+		for($i = 7; $i <= 10; ++$i){
+			$queue->recordActor(1, $far);
+			$this->probe($i * 100_000_000);
+		}
+		self::assertSame(2.0, $queue->getActorBounds(1, 1_000_000_000, 750_000_000)?->minZ);
+		self::assertSame(5.0, $queue->getActorBounds(1, 1_000_000_000, 250_000_000)?->minZ);
+		$queue->recordActor(1, new Vector3(0, 64, 1));
+		self::assertSame(1.0, $queue->getActorBounds(1, 1_000_000_000)?->minZ);
+		$queue->reset(false);
+		self::assertNull($queue->getActorBounds(1, 1_000_000_000));
+	}
+
+	public function testOrderedRepliesAndUnsealedChanges() : void{
+		$queue = $this->latency->getTransactions();
+		$early = $this->probe(0);
+		$queue->changes()->gameMode = 0;
+		$first = $this->probe(100_000_000);
+		$queue->changes()->gameMode = 1;
+		$second = $this->probe(200_000_000);
+		$queue->changes()->gameMode = 2;
+
+		self::assertSame(3, $queue->getPendingCount());
+		self::assertTrue($this->latency->acknowledge($early * 1000, 2_000_000_000));
+		self::assertNull($queue->getConfirmed()->getGameMode());
+		self::assertTrue($this->latency->acknowledge($first * 1000, 2_100_000_000));
+		self::assertSame(0, $queue->getConfirmed()->getGameMode());
+		self::assertTrue($this->latency->acknowledge($second * 1000, 2_200_000_000));
+		self::assertSame(1, $queue->getConfirmed()->getGameMode());
+		self::assertSame(1, $queue->getPendingCount());
+		self::assertTrue($queue->hasChanges());
+	}
+
+	public function testLaterReplyCoversEarlierChangesWithoutRollback() : void{
+		$queue = $this->latency->getTransactions();
+		$queue->changes()->gameMode = 1;
+		$queue->changes()->motion = new Vector3(1, 0, 0);
+		$first = $this->probe(1);
+		$queue->changes()->motion = new Vector3(2, 0, 0);
+		$second = $this->probe(100_000_001);
+		self::assertTrue($this->latency->acknowledge($second * 1_000_000, 2_000_000_000));
+		self::assertFalse($this->latency->acknowledge($first * 1_000_000, 2_100_000_000));
+		self::assertSame(0, $queue->getPendingCount());
+		self::assertSame(1, $queue->getConfirmed()->getGameMode());
+		self::assertEquals(2, $queue->getConfirmed()->getMotion()?->x);
+		self::assertSame(100_000_001, $queue->getConfirmed()->getMotionSentNs());
+	}
+
+	public function testRejectedProbeNeedsLaterConfirmation() : void{
+		$queue = $this->latency->getTransactions();
+		$queue->changes()->gameMode = 1;
+		$this->connection->canSend = false;
+		$failed = $this->probe(0);
+		self::assertFalse($this->latency->acknowledge($failed, 1));
+		self::assertNull($queue->getConfirmed()->getGameMode());
+		$this->connection->canSend = true;
+		$id = $this->probe(500_000_000);
+		self::assertTrue($this->latency->acknowledge($id, 1_000_000_000));
+		self::assertSame(1, $queue->getConfirmed()->getGameMode());
+	}
+
+	public function testExpiredReplyClearsStaleStateWithoutWaitingForAnotherProbe() : void{
+		$queue = $this->latency->getTransactions();
+		$state = $queue->getConfirmed();
+		$queue->changes()->gameMode = 0;
+		$first = $this->probe(0);
+		self::assertTrue($this->latency->acknowledge($first, 1));
+		self::assertSame(0, $state->getGameMode());
+		$queue->changes()->gameMode = 1;
+		$second = $this->probe(100_000_000);
+		self::assertFalse($this->latency->acknowledge($second, 8_100_000_000));
+		self::assertSame(1, $queue->getExpiredCount());
+		self::assertSame(0, $queue->getPendingCount());
+		self::assertNull($state->getGameMode());
+	}
+
+	public function testLostRepliesStayBoundedAndNeverConfirmExpiredState() : void{
+		$queue = $this->latency->getTransactions();
+		$queue->changes()->gameMode = 1;
+		$first = $this->probe(0);
+		for($i = 1; $i <= 500; ++$i){
+			$time = $i * 100_000_000;
+			$queue->changes()->motion = new Vector3($i, 0, 0);
+			$last = $this->probe($time);
+			self::assertLessThanOrEqual(80, $queue->getPendingCount());
+		}
+		self::assertGreaterThan(0, $queue->getExpiredCount());
+		self::assertFalse($this->latency->acknowledge($first, 50_000_000_001));
+		self::assertTrue($this->latency->acknowledge($last, 50_000_000_002));
+		self::assertNull($queue->getConfirmed()->getGameMode());
+		self::assertEquals(500, $queue->getConfirmed()->getMotion()?->x);
+	}
+
+	public function testResetInvalidatesSpatialUpdatesInFlight() : void{
+		$queue = $this->latency->getTransactions();
+		$queue->changes()->setBlock(0, 64, 0, 0, 5);
+		$queue->changes()->gameMode = 1;
+		$queue->recordActor(1, new Vector3(1, 64, 0));
+		$first = $this->probe(1);
+		$queue->reset(false);
+		$queue->changes()->correction = new Vector3(0, 66, 0);
+		self::assertTrue($this->latency->acknowledge($first, 100));
+		self::assertNull($queue->getConfirmed()->getBlockRuntimeId(0, 64, 0));
+		self::assertNull($queue->getConfirmed()->getActorPosition(1));
+		self::assertNull($queue->getConfirmed()->getCorrection());
+		self::assertSame(1, $queue->getConfirmed()->getGameMode());
+		$second = $this->probe(100_000_001);
+		$queue->reset(true);
+		self::assertTrue($this->latency->acknowledge($second, 200_000_000));
+		self::assertNull($queue->getConfirmed()->getCorrection());
+		self::assertNull($queue->getConfirmed()->getGameMode());
+	}
+
+	public function testDiscardedSpatialBatchesCannotExpirePersistentState() : void{
+		$queue = $this->latency->getTransactions();
+		$queue->changes()->gameMode = 0;
+		$first = $this->probe(0);
+		self::assertTrue($this->latency->acknowledge($first, 1));
+		$queue->changes()->motion = new Vector3(1, 0, 0);
+		$this->probe(100_000_000);
+		$queue->changes()->setBlock(0, 64, 0, 0, 1);
+		$queue->reset(false);
+		self::assertSame(0, $queue->getPendingCount());
+		$queue->expire(10_000_000_000);
+		self::assertSame(0, $queue->getExpiredCount());
+		self::assertSame(0, $queue->getConfirmed()->getGameMode());
+	}
+
+	public function testOverflowDoesNotKeepStaleEntries() : void{
+		$queue = $this->latency->getTransactions();
+		for($i = 0; $i < 300; ++$i){
+			$queue->changes()->setBlock($i, 64, 0, 0, $i);
+			$queue->recordActor($i, new Vector3($i, 64, 0));
+		}
+		$id = $this->probe(1);
+		self::assertTrue($this->latency->acknowledge($id, 2));
+		self::assertNull($queue->getConfirmed()->getBlockRuntimeId(0, 64, 0));
+		self::assertSame(299, $queue->getConfirmed()->getBlockRuntimeId(299, 64, 0));
+		self::assertNull($queue->getConfirmed()->getActorPosition(0));
+		self::assertEquals(299, $queue->getConfirmed()->getActorPosition(299)?->x);
+	}
+}

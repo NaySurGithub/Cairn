@@ -1,0 +1,123 @@
+<?php
+
+declare(strict_types=1);
+
+namespace cairn\network;
+
+use pocketmine\math\AxisAlignedBB;
+use pocketmine\math\Vector3;
+use function array_key_exists;
+use function count;
+
+/**
+ * Changes sent before the same probe. Later writes replace earlier values for the same key.
+ * @internal
+ */
+final class TransactionBatch{
+	public ?Vector3 $motion = null;
+	public ?Vector3 $correction = null;
+	public ?int $gameMode = null;
+
+	/** @var array<int, array{amplifier: int, expires: ?int}|null> */
+	public array $effects = [];
+	/** @var array<string, float> */
+	public array $attributes = [];
+	/** @var array<int, Vector3|null> */
+	public array $actors = [];
+	/** @var array<string, int> */
+	public array $blocks = [];
+	/** @var array<int, list<Vector3>> */
+	private array $previous = [];
+	/** @var array<int, true> */
+	private array $invalid = [];
+	private int $samples = 0;
+	public bool $clearActors = false;
+	public bool $clearBlocks = false;
+
+	public function invalidateActor(int $id) : void{
+		if(count($this->invalid) < 64){
+			$this->invalid[$id] = true;
+		}else{
+			$this->clearActors = true;
+		}
+	}
+
+	public function setActor(int $id, ?Vector3 $position, ?Vector3 $previous = null) : void{
+		if(count($this->actors) >= 64 && !array_key_exists($id, $this->actors)){
+			//discard unknown positions instead of retaining an older, incorrect one
+			$this->clearActors = true;
+			$this->actors = [];
+		}
+		$this->actors[$id] = $position;
+		if($position === null){
+			$this->invalidateActor($id);
+		}elseif($previous !== null && !$previous->equals($position)){
+			//a probe can cover multiple movement packets for the same actor
+			if(++$this->samples <= 192){
+				$this->previous[$id][] = $previous;
+			}else{
+				$this->invalidateActor($id);
+			}
+		}
+	}
+
+	public function isActorHistoryValid(int $id) : bool{
+		return !$this->clearActors && !isset($this->invalid[$id]) && $this->correction === null && $this->gameMode === null;
+	}
+
+	/** @return list<Vector3> */
+	public function getPreviousPositions(int $id) : array{
+		return $this->previous[$id] ?? [];
+	}
+
+	public function includeActor(int $id, AxisAlignedBB $bounds) : bool{
+		if(!$this->isActorHistoryValid($id)){
+			return false;
+		}
+		if(isset($this->actors[$id])){
+			self::includePosition($bounds, $this->actors[$id]);
+			foreach($this->previous[$id] ?? [] as $position){
+				self::includePosition($bounds, $position);
+			}
+		}
+		return true;
+	}
+
+	private static function includePosition(AxisAlignedBB $bounds, Vector3 $position) : void{
+		if($position->x < $bounds->minX){
+			$bounds->minX = $position->x;
+		}elseif($position->x > $bounds->maxX){
+			$bounds->maxX = $position->x;
+		}
+		if($position->y < $bounds->minY){
+			$bounds->minY = $position->y;
+		}elseif($position->y > $bounds->maxY){
+			$bounds->maxY = $position->y;
+		}
+		if($position->z < $bounds->minZ){
+			$bounds->minZ = $position->z;
+		}elseif($position->z > $bounds->maxZ){
+			$bounds->maxZ = $position->z;
+		}
+	}
+
+	public function setBlock(int $x, int $y, int $z, int $layer, int $runtimeId) : void{
+		$key = "$x:$y:$z:$layer";
+		if(count($this->blocks) >= 128 && !isset($this->blocks[$key])){
+			$this->clearBlocks = true;
+			$this->blocks = [];
+		}
+		$this->blocks[$key] = $runtimeId;
+	}
+
+	public function hasPersistentChanges() : bool{
+		return $this->gameMode !== null || $this->effects !== [] || $this->attributes !== [];
+	}
+
+	public function clearSpatialChanges() : void{
+		$this->motion = $this->correction = null;
+		$this->actors = $this->blocks = $this->previous = $this->invalid = [];
+		$this->samples = 0;
+		$this->clearActors = $this->clearBlocks = false;
+	}
+}

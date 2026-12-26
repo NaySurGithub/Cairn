@@ -1,0 +1,88 @@
+# Times are in seconds. Profiling can also be toggled with /cairn profile on|off.
+profiling: false
+alert-cooldown: 5
+kick-message: "Disconnected by Cairn for repeated violations."
+
+checks:
+  input-rate:
+    enabled: true
+    max-inputs-per-second: 22
+    # Sustained excess adds at most one point every two seconds.
+    # One point expires after this many seconds without another violation.
+    decay-interval: 30
+    # Minimum violation level for each action. Zero disables the action.
+    # Network delays can cause bursts. Review reports before enabling enforcement.
+    alert: 1
+    cancel: 0
+    setback: 0
+    kick: 0
+  aim-assist:
+    enabled: true
+    decay-interval: 60
+    alert: 1
+    cancel: 0
+    setback: 0
+    kick: 0
+  kill-aura-a:
+    enabled: true
+    decay-interval: 60
+    alert: 1
+    cancel: 0
+    setback: 0
+    kick: 0
+  hitbox-a:
+    enabled: true
+    decay-interval: 60
+    alert: 1
+    cancel: 0
+    setback: 0
+    kick: 0
+  auto-clicker-a:
+    enabled: true
+    decay-interval: 60
+    alert: 1
+    cancel: 0
+    setback: 0
+    kick: 0
+  reach-a:
+    enabled: true
+    decay-interval: 60
+    alert: 1
+    cancel: 0
+    setback: 0
+    kick: 0
+  speed-a:
+    enabled: true
+    decay-interval: 60
+    alert: 1
+    cancel: 0
+    setback: 2
+    kick: 0
+  fly-a:
+    enabled: true
+    decay-interval: 60
+    alert: 1
+    cancel: 0
+    setback: 1
+    kick: 0
+  air-jump-a:
+    enabled: true
+    decay-interval: 60
+    alert: 1
+    cancel: 0
+    setback: 1
+    kick: 0
+  velocity-a:
+    enabled: true
+    decay-interval: 60
+    alert: 1
+    cancel: 0
+    setback: 0
+    kick: 0
+  velocity-b:
+    enabled: true
+    decay-interval: 60
+    alert: 1
+    cancel: 0
+    setback: 0
+    kick: 0

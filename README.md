@@ -1,0 +1,247 @@
+<h1 align="center">Cairn</h1>
+<p align="center">
+  A lightweight anti-cheat plugin for <a href="https://github.com/altayofficial/Altay">Altay</a>
+</p>
+
+Cairn checks player actions as Altay receives them. Each check keeps only the
+history it needs, so the server can spot unusual behaviour without simulating
+the Bedrock client on every tick.
+
+## Installation
+
+Place the Cairn plugin archive in your server's `plugins` directory and
+restart Altay. Check the startup log for `Enabling Cairn`. If you use a
+folder plugin loader, copy `plugin.yml`, `src/` and `resources/` into
+`plugins/Cairn/` instead.
+
+## Administration
+
+Cairn writes [the default configuration](resources/config.yml) to its plugin
+data directory on first launch. Each check has separate thresholds for
+alerts, cancellation, setbacks and kicks. A threshold of zero disables
+that action. By default, only movement checks apply setbacks. Kicks are disabled.
+
+| Command | Permission | Purpose |
+| --- | --- | --- |
+| `/cairn alerts` | `cairn.command.alerts` | Toggle in-game alerts until you disconnect |
+| `/cairn info <player>` | `cairn.command.info` | Show violations, round-trip time, jitter and pending or expired transactions |
+| `/cairn profile [on\|off\|reset]` | `cairn.command.profile` | Inspect or control handler timings |
+| `/cairn reload` | `cairn.command.reload` | Apply configuration and clear violation levels and profiling samples |
+
+Run `/cairn` for the command list. Staff alerts show the player, check,
+violation level and available measurements. Each check has a distinct colour.
+The level changes from yellow to orange at 3 and red at 8. These colours
+are independent of enforcement thresholds.
+
+These permissions default to operators. If validation fails during a reload,
+Cairn keeps the active settings.
+
+## Reading reports
+
+Set `debug.level` to `2` in Altay's `altay.yml` to see Cairn's debug messages
+in the console.
+
+Cairn measures round-trip time with per-session probes. Missing or late
+replies alone never trigger a violation. If the measurement expires,
+`/cairn info` shows `no recent ACK` and input checks stay active.
+
+Cairn groups outgoing updates by recipient and keeps the last value for each
+change in a group. It tracks motion, position corrections, effects, movement
+attributes, game mode, nearby block updates and entity positions. A reply
+covers the groups sent before that probe. It does not prove that the client
+applied a particular change. If a group expires after eight seconds, Cairn
+discards the previous state to avoid relying on stale data.
+
+KillAura A (`kill-aura-a`) compares melee attacks against players and mobs
+with the directions the attacker could have faced. It projects the target's
+hitbox, including recent and unconfirmed positions, onto the camera axes.
+Both the preceding turn and the next input can explain an apparent miss.
+Direct touch allows off-centre taps. A target must be entirely behind the
+player before a direct tap can count against them.
+
+Four inconsistent input frames can raise an alert. When several different
+targets are attacked between two inputs, Cairn also measures the angular gap
+between their possible positions. Three repeated, widely separated groups
+with a target outside the view can raise an alert. Each frame contributes
+at most once. A missing ACK, rapid turn or uncertain hitbox is insufficient
+evidence. Since confirmation requires the following input, enabling
+cancellation affects subsequent suspect hits, never that movement packet.
+
+Hitbox A (`hitbox-a`) measures how far the target box would have to
+expand for the attack ray to intersect it. It accounts for the entity's
+dimensions and network offset, eye movement, coordinate precision and
+recent target positions. Camera turns on either side of the attack can
+explain a miss. Direct taps require a separate interaction direction.
+Cairn skips ambiguous taps, custom cameras and uncertain target history.
+
+The check requires repeated misses on separate input frames. Its margins
+are conservative estimates for each control scheme. A larger client box
+is invisible when the ray also hits the ordinary box. Optional cancellation
+applies to later suspect hits after confirmation. The default is alerts only.
+
+AutoClicker A (`auto-clicker-a`) counts melee transactions matched to
+damage events, including attempts during damage immunity. Air swings,
+block breaking and synthetic damage do not count. It measures the spacing
+of attacks in input ticks and checks each series against elapsed server
+time. Delivery stalls, mode changes and ambiguous multi-target frames
+interrupt the series.
+
+Each window contains 40 intervals. Cairn fits the cumulative click times
+to a steady tempo plus a bounded slowdown. The load estimate builds with
+each click and decays during rest. The check measures the remaining
+timing error at two scales
+and searches for repeating interval sequences, accounting for the chance
+of matching common intervals. A separate test checks whether the same
+interval dominates four independent blocks of 20 attacks. Brief pauses
+discard unfinished samples while retaining recent completed blocks.
+Profiling with debug logging enabled records those blocks in input ticks.
+CPS alone never triggers an alert. The server cannot reliably identify
+automation that produces the same input sequence as manual play.
+
+All three checks default to alerts only. Use `/cairn info <player>` to review
+the evidence, sample counts, last completed rhythm and discarded windows.
+
+Reach A (`reach-a`) checks melee attacks against players and mobs. Its limits
+are 3 blocks in survival and adventure and 7 in creative. It measures from
+the eyes to the target's hitbox. The entity limits apply to mouse, gamepad
+and touch. Selection distance for blocks is a separate setting. A steady
+crosshair uses the view ray, including touch with crosshair controls.
+Direct taps and turns use the shortest possible distance. Switching inputs
+or interaction modes requires a fresh pair of samples. Conflicting game
+modes and spectator sessions leave the attack unscored.
+
+Cairn retains intermediate target positions in each group, including updates
+awaiting a reply. After each ACK, Reach A considers 250 to 1,000 ms of
+history based on that player's round-trip time, jitter and delivery gaps.
+It also keeps the last eye position across a short input stall. An ACK can
+arrive before the client displays a movement. Before reporting an excessive
+distance, Reach A checks individual earlier positions for up to 750 ms after
+their replacement was acknowledged. A hit that fits one of these positions
+counts as `delayed` in `/cairn info` and adds no violation. This can also
+allow a hit against a deliberately delayed target. The reach limit stays the
+same.
+The reported distance accounts for coordinate precision. A missing target,
+a recent correction or an old reply can leave a hit uncertain. Such hits
+do not increase the violation level. Set `checks.reach-a.cancel` to 1 to
+cancel a violation on the first hit.
+
+The `aim-assist` check covers melee attacks against players and mobs with a
+mouse, controller or touchscreen. It learns a rotation step when enough
+samples agree and looks for repeated deviations near hits. It also checks
+how closely the crosshair tracks a target as either player or mob moves, using
+positions covered by the attacker's replies. Horizontal tracking compares
+successive turns with the changing direction of the nearest part of the
+hitbox, even while the rotation step is still unknown. Repeated hits with
+a fixed view do not count as corrections. Controller inputs are checked
+for repeated abrupt stops on target. A single unusual turn never triggers
+an alert. Use `/cairn info <player>` to see the input mode, estimated step
+and hit counters. Keep automatic actions disabled while reviewing real play.
+
+Velocity A (`velocity-a`) checks horizontal knockback and Velocity B
+(`velocity-b`) checks upward knockback. Both report reductions and increases
+after melee hits and projectile damage, including attacks by mobs. They use
+the actual motion sent to the victim, so resistance and plugin adjustments
+are already reflected in the expected impulse.
+
+Cairn compares accepted positions around the ACK covering each hit. It
+allows for steering, coordinate precision and the delay between the hit
+and the probe. Velocity A also checks for an abrupt horizontal stop after
+a normal launch. It requires two consecutive stationary horizontal samples
+during an uninterrupted upward arc, without steering or an obstruction.
+Cairn drops ambiguous measurements around obstacles, jumps,
+other impulses and missing replies. A missing reply alone never counts as
+zero knockback. Small deviations need four consistent hits in the same
+direction. Large deviations can trigger on one clear hit. Each axis is
+alert-only by default. Use `/cairn info <player>` to see measured and
+expected launch motion, signed differences, pending hits and uncertain samples.
+
+Speed A (`speed-a`) measures repeated excess horizontal travel on the ground.
+It uses consecutive positions accepted by Altay and accounts for speed
+effects, knockback and ice. Takeoff clears partial evidence. The landing
+and the next two inputs are ignored while momentum settles.
+
+Fly A (`fly-a`) looks for sustained ascent above jump
+height, hovering and unusually slow falls. It accounts for Jump Boost,
+Slow Falling and Levitation and checks for support under the player's feet.
+A jump keeps its initial height allowance if Jump Boost expires midair.
+Cairn accounts for the time it takes effect updates to reach the player
+and movement inputs to travel back.
+
+AirJump A (`air-jump-a`) checks for a fresh jump impulse while airborne.
+The next input must follow the gravity curve of a jump. A confirmed jump
+starts a new arc for Fly A so the same jump cannot count towards both
+checks. AirJump A has its own action thresholds. Fly A still recognises
+the new arc when AirJump alerts are disabled.
+
+All three checks use the server's ground state and skip vehicles, gliding,
+creative flight and unloaded terrain. Liquids, bubble columns, ladders,
+scaffolding, cobwebs, honey, powder snow and bounce blocks receive extra
+time for movement to settle. Cairn tracks server impulses from knockback,
+wind charges and Wind Burst until the covering ACK or a bounded timeout,
+then allows time for the resulting motion. Cairn counts inputs in receive
+order, including bursts. A stalled or restarted client clock cannot erase
+movement or combat history. An isolated forward gap or a long pause starts
+a new measurement. Clock irregularities alone add no violations.
+
+By default, Speed A returns the player to the last verified ground position
+at violation level 2. Fly A does so at level 1. AirJump A restores the
+position and fall distance from before the extra jump at level 1. Cairn
+rechecks collisions and support in loaded terrain before moving the player.
+If the destination is blocked, it tries earlier ground positions in the
+same world. If none are safe, it skips the teleport.
+
+After a setback, Cairn rejects stale movement and melee attacks until the
+client reports a position within one block of the correction. An ACK alone
+cannot clear this condition. While waiting, Cairn resends the current server
+position at intervals based on round-trip time and jitter. Resends preserve
+fall distance and add no violations. Movement checks resume on return,
+even if the ACK is lost. Before another setback, Cairn waits for the
+covering ACK or an eight-second timeout, then a further 750 ms.
+
+Use `/cairn info <player>` to inspect samples, irregular inputs, airborne
+ticks, setbacks, position resends and pending synchronization.
+
+A report describes what the server observed. For example, a network delay
+can cause several inputs to arrive together. When reviewing a report, check
+whether the behaviour persists and whether other players experienced lag
+at the same time.
+
+## Contributing
+
+Use 64-bit PHP 8.3 or later and Composer. The tests exercise Altay's event
+dispatcher with simulated players. On a development machine without Altay's
+native extensions, use the install command below.
+
+```sh
+composer install --ignore-platform-req='ext-*'
+composer check
+composer benchmark
+```
+
+Use `composer benchmark -- --realtime` to run at 20 ticks per second with
+eight viewers per movement and replies delayed by 40 ticks. Timings include
+the simulated events and plugin handlers. They exclude transport, packet
+encoding, terrain and physics.
+
+Run `php tests/benchmarks/reach.php` to time Reach A with 100 inputs and 50
+attacks per tick at a simulated two-second round trip. The timer excludes
+building the transaction history, event dispatch and violation handling.
+
+Run `php tests/benchmarks/movement.php` to time Speed A, Fly A and AirJump A with
+100 simulated players sprinting and jumping at a two-second round trip.
+The benchmark uses a stub world and times just the three movement checks.
+
+Run `php tests/benchmarks/velocity.php` to time 100 simulated players taking
+one hit per second with a two-second round trip. It includes the probes,
+sample collection and both velocity checks in an unobstructed stub world.
+
+Run `php tests/benchmarks/combat.php` to time KillAura A, Hitbox A and AutoClicker A
+with 100 simulated players, 50 attacks per tick and a two-second round
+trip. The measurement excludes transaction collection and event dispatch.
+
+Keep detection rules under `src/check`. Combat measurements belong in
+`src/combat`, movement history and terrain in `src/movement` and shared
+geometry in `src/math`. Listeners connect these components to Altay events.
+
+For changes to a check, include a test that reproduces the behaviour and
+one that covers legitimate play under similar conditions.

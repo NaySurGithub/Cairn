@@ -1,0 +1,157 @@
+<?php
+
+declare(strict_types=1);
+
+namespace cairn\network;
+
+use pocketmine\network\mcpe\NetworkSession;
+use pocketmine\network\mcpe\protocol\NetworkStackLatencyPacket;
+use function abs;
+use function intdiv;
+use function max;
+use function min;
+use function random_int;
+
+final class LatencyTracker{
+	//keep the ranges disjoint for direct echoes and both timestamp scales
+	private const MIN_ID = 100_000_000;
+	private const MAX_ID = 999_999_999;
+	private const INTERVAL_NS = 500_000_000;
+	private const TRANSACTION_INTERVAL_NS = 100_000_000;
+	public const TIMEOUT_NS = 8_000_000_000;
+	private const MAX_JITTER_ALLOWANCE_NS = 250_000_000;
+
+	/** @var array<int, int> probe ID => server send time */
+	private array $pending = [];
+	private ?int $lastProbeNs = null;
+	private TransactionQueue $transactions;
+	private ?int $scale = null;
+	private ?int $confirmedNs = null;
+	private ?int $lastReplyNs = null;
+	private ?int $rttNs = null;
+	private int $jitterNs = 0;
+	private int $lastSampleNs = 0;
+
+	public function __construct(){
+		$this->transactions = new TransactionQueue();
+	}
+
+	public function getTransactions() : TransactionQueue{
+		return $this->transactions;
+	}
+
+	public function probe(NetworkSession $connection, int $nowNs) : void{
+		$intervalNs = $this->transactions->hasChanges() ? self::TRANSACTION_INTERVAL_NS : self::INTERVAL_NS;
+		if($this->lastProbeNs !== null && $nowNs - $this->lastProbeNs < $intervalNs){
+			return;
+		}
+		$this->lastProbeNs = $nowNs;
+		$this->transactions->expire($nowNs);
+		foreach($this->pending as $id => $sentNs){
+			if($nowNs - $sentNs < self::TIMEOUT_NS){
+				break;
+			}
+			unset($this->pending[$id]);
+		}
+
+		do{
+			$id = random_int(self::MIN_ID, self::MAX_ID);
+		}while(isset($this->pending[$id]));
+		//freeze before calling send handlers. nested sends belong to the next probe
+		$this->transactions->seal($nowNs);
+		$this->pending[$id] = $nowNs;
+		if(!$connection->sendDataPacket(NetworkStackLatencyPacket::request($id))){
+			unset($this->pending[$id]);
+		}
+	}
+
+	public function hasPending() : bool{
+		return $this->pending !== [];
+	}
+
+	public function acknowledge(int $timestamp, int $nowNs) : bool{
+		//NOTE: PS5 uses microseconds, other clients use nanoseconds or echo the ID. pick a unit, useless Mojang devs
+		$scale = match(true){
+			$timestamp >= self::MIN_ID * 1_000_000 => 1_000_000,
+			$timestamp >= self::MIN_ID * 1_000 => 1_000,
+			default => 1
+		};
+		if(($this->scale !== null && $this->scale !== $scale) || $timestamp % $scale !== 0){
+			return false;
+		}
+		$id = intdiv($timestamp, $scale);
+		$sentNs = $this->pending[$id] ?? null;
+		if($sentNs === null){
+			return false;
+		}
+		unset($this->pending[$id]);
+		$sampleNs = $nowNs - $sentNs;
+		if($sampleNs >= self::TIMEOUT_NS){
+			$this->transactions->expire($nowNs);
+			return false;
+		}
+		if($sampleNs <= 0 || ($this->confirmedNs !== null && $sentNs <= $this->confirmedNs)){
+			return false;
+		}
+
+		if($this->rttNs === null || !$this->isFresh($nowNs)){
+			$this->rttNs = $sampleNs;
+			$this->jitterNs = 0;
+		}else{
+			$errorNs = $sampleNs - $this->rttNs;
+			$this->jitterNs += intdiv(abs($errorNs) - $this->jitterNs, 4);
+			$this->rttNs += intdiv($errorNs, 8);
+		}
+		$this->transactions->acknowledge($sentNs, $nowNs);
+		$this->scale = $scale;
+		$this->confirmedNs = $sentNs;
+		$this->lastSampleNs = $sampleNs;
+		$this->lastReplyNs = $nowNs;
+		return true;
+	}
+
+	private function isFresh(int $nowNs) : bool{
+		return $this->lastReplyNs !== null && $nowNs - $this->lastReplyNs < self::TIMEOUT_NS;
+	}
+
+	public function getRttNs(int $nowNs) : ?int{
+		return $this->isFresh($nowNs) ? $this->rttNs : null;
+	}
+
+	public function getJitterNs(int $nowNs) : int{
+		return $this->isFresh($nowNs) ? $this->jitterNs : 0;
+	}
+
+	public function getJitterAllowanceNs(int $nowNs) : int{
+		return min(self::MAX_JITTER_ALLOWANCE_NS, 2 * $this->getJitterNs($nowNs));
+	}
+
+	public function getResyncIntervalNs(int $nowNs) : int{
+		$rtt = $this->getRttNs($nowNs);
+		if($rtt === null){
+			return 2_500_000_000;
+		}
+		//allow for the latest spike even if the smoothed RTT is still low
+		$rtt = max($rtt, $this->lastSampleNs);
+		return min(self::TIMEOUT_NS, max(500_000_000, $rtt + intdiv($rtt, 2) + $this->getJitterAllowanceNs($nowNs)));
+	}
+
+	public function getReachWindowNs(int $nowNs) : ?int{
+		if($this->rttNs === null || $this->lastReplyNs === null || !$this->isFresh($nowNs)){
+			return null;
+		}
+		$sinceReply = $nowNs - $this->lastReplyNs;
+		if($sinceReply > self::INTERVAL_NS * 2 + $this->getJitterAllowanceNs($nowNs)){
+			return null;
+		}
+
+		//the acknowledged changes already cover the round trip. allow extra time for uneven delivery
+		$spike = max(0, $this->lastSampleNs - $this->rttNs, $sinceReply - self::INTERVAL_NS);
+		return min(TransactionQueue::HISTORY_NS, TransactionQueue::INTERPOLATION_NS +
+			intdiv($this->rttNs, 4) + 2 * $this->jitterNs + $spike);
+	}
+
+	public function getLastConfirmedSendNs(int $nowNs) : ?int{
+		return $this->isFresh($nowNs) ? $this->confirmedNs : null;
+	}
+}

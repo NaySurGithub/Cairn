@@ -1,0 +1,241 @@
+<?php
+
+declare(strict_types=1);
+
+namespace cairn\check\combat;
+
+use cairn\combat\aim\HorizontalTracking;
+use cairn\combat\aim\RotationGcd;
+use cairn\math\Angle;
+use pocketmine\entity\Living;
+use pocketmine\math\Vector3;
+use pocketmine\network\mcpe\protocol\types\InputMode;
+use function abs;
+use function atan2;
+use function deg2rad;
+use function is_finite;
+use function max;
+use function rad2deg;
+use function sprintf;
+use function sqrt;
+use function tan;
+
+final class AimAssistCheck{
+	public const NAME = "aim-assist";
+
+	private const MAX_INPUT_AGE_NS = 150_000_000;
+	private const MAX_ATTACK_GAP_NS = 3_000_000_000;
+	private const GAMEPAD_PITCH_SCALE = 0.7;
+
+	private RotationGcd $gcd;
+	private HorizontalTracking $horizontal;
+	private int $confirmedHits = 0;
+	private int $trackingAlerts = 0;
+	private ?int $mode = null;
+	private int $tick = 0;
+	private int $inputNs = 0;
+	private float $yaw = 0.0;
+	private float $pitch = 0.0;
+	private float $x = 0.0;
+	private float $y = 0.0;
+	private float $z = 0.0;
+	private float $turnSquared = 0.0;
+	private bool $stopped = false;
+	private ?int $irregularTick = null;
+	private ?int $lastIrregularHit = null;
+	private bool $pendingHit = false;
+	private int $offGridTurns = 0;
+	private int $matchedHits = 0;
+	private int $attacks = 0;
+	private ?int $attackTick = null;
+	private int $attackNs = 0;
+	private int $irregularHits = 0;
+	private ?int $targetId = null;
+	private float $targetX = 0.0;
+	private float $targetZ = 0.0;
+	private float $targetYaw = 0.0;
+	private float $targetPitch = 0.0;
+	private float $targetHeight = 0.0;
+	private int $centredHits = 0;
+	private int $preciseStops = 0;
+
+	public function __construct(){
+		$this->gcd = new RotationGcd();
+		$this->horizontal = new HorizontalTracking();
+	}
+
+	public function reset() : void{
+		$this->mode = null;
+		$this->gcd->reset();
+		$this->horizontal->reset();
+		$this->pendingHit = false;
+		$this->attackTick = $this->irregularTick = $this->lastIrregularHit = null;
+		$this->turnSquared = 0.0;
+		$this->stopped = false;
+		$this->irregularHits = 0;
+		$this->clearTarget();
+	}
+
+	public function getReport() : string{
+		$mode = match($this->mode){
+			InputMode::MOUSE_KEYBOARD => "mouse",
+			InputMode::GAME_PAD => "gamepad",
+			InputMode::TOUCHSCREEN => "touch",
+			default => "unknown"
+		};
+		$step = $this->gcd->getStep();
+		$grid = $step === null ? "learning" : sprintf("%.5f deg", $step);
+		if($this->gcd->isRecalibrating()){
+			$grid .= " (rechecking)";
+		}
+		return sprintf("%s, step %s, %d off-grid hits, %d centred, %d stops",
+			$mode, $grid, $this->irregularHits, $this->centredHits, $this->preciseStops);
+	}
+
+	public function getTrackingReport() : string{
+		return sprintf("%d off-grid turns, %d/%d matched, %d confirmed, %d horizontal, %d alerts",
+			$this->offGridTurns, $this->matchedHits, $this->attacks, $this->confirmedHits, $this->horizontal->getHits(), $this->trackingAlerts);
+	}
+
+	private function clearTarget() : void{
+		$this->targetId = null;
+		$this->centredHits = $this->preciseStops = 0;
+	}
+
+	public function recordInput(int $tick, int $mode, float $yaw, float $pitch, Vector3 $position, int $nowNs) : void{
+		if(!is_finite($yaw) || !is_finite($pitch) || abs($pitch) >= 89.9 ||
+			!is_finite($position->x) || !is_finite($position->y) || !is_finite($position->z)){
+			$this->reset();
+			return;
+		}
+		if($this->mode !== $mode || $tick !== $this->tick + 1 || $nowNs - $this->inputNs > 500_000_000){
+			$this->reset();
+			$this->mode = $mode;
+		}else{
+			$dx = Angle::distance($yaw, $this->yaw);
+			$dy = abs($pitch - $this->pitch);
+			if($mode === InputMode::GAME_PAD){
+				$dy /= self::GAMEPAD_PITCH_SCALE;
+			}
+			$turn = $dx * $dx + $dy * $dy;
+			$this->stopped = $this->turnSquared >= 9.0 && $turn <= 0.0025;
+			$this->turnSquared = $turn;
+			if($dx > 30.0 || $dy > 30.0){
+				$this->irregularTick = null;
+			}else{
+				$step = $this->gcd->getStep();
+				$irregular = $this->gcd->record($dx, $dy, $mode === InputMode::MOUSE_KEYBOARD);
+				if(!$this->gcd->isRecalibrating()){
+					$this->pendingHit = false;
+				}
+				if($step !== $this->gcd->getStep()){
+					$this->irregularHits = 0;
+					$this->lastIrregularHit = $this->irregularTick = null;
+				}elseif($irregular){
+					++$this->offGridTurns;
+					$this->irregularTick = $tick;
+				}
+			}
+		}
+		$this->tick = $tick;
+		$this->inputNs = $nowNs;
+		$this->yaw = $yaw;
+		$this->pitch = $pitch;
+		$this->x = $position->x;
+		$this->y = $position->y;
+		$this->z = $position->z;
+	}
+
+	public function recordAttack(Living $target, ?Vector3 $position, int $nowNs) : bool{
+		if($this->mode === null || $this->attackTick === $this->tick || $nowNs - $this->inputNs > self::MAX_INPUT_AGE_NS){
+			return false;
+		}
+		if($nowNs - $this->attackNs > self::MAX_ATTACK_GAP_NS || ($this->attackTick !== null && $this->tick - $this->attackTick > 60)){
+			$this->irregularHits = 0;
+			$this->clearTarget();
+			$this->horizontal->reset();
+		}
+		$this->attackNs = $nowNs;
+		$this->attackTick = $this->tick;
+		++$this->attacks;
+		if($this->lastIrregularHit !== null && $this->tick - $this->lastIrregularHit > 60){
+			$this->irregularHits = 0;
+		}
+		$matched = $this->irregularTick !== null && $this->tick - $this->irregularTick <= 5;
+		//don't let one unconfirmed sensitivity change account for multiple hits
+		$gridViolation = $matched && !$this->pendingHit && $this->irregularHits >= 3;
+		if($matched){
+			$this->pendingHit = $this->gcd->isRecalibrating();
+			++$this->matchedHits;
+			++$this->irregularHits;
+			$this->lastIrregularHit = $this->tick;
+		}elseif($this->turnSquared > 0.0){
+			$this->irregularHits = max(0, $this->irregularHits - 1);
+		}
+		$this->irregularTick = null;
+
+		$tracking = false;
+		if($position !== null){
+			++$this->confirmedHits;
+			$dx = $position->x - $this->x;
+			$dz = $position->z - $this->z;
+			$distanceSquared = $dx * $dx + $dz * $dz;
+			if($distanceSquared >= 0.25 && $distanceSquared <= 64.0){
+				$tracking = $this->horizontal->record($target->getId(), $target->getSize()->getWidth(), $dx, $dz, $this->yaw, $this->pitch, $this->tick);
+				$this->checkTarget($target, $position, $dx, $dz, $distanceSquared);
+			}else{
+				$this->clearTarget();
+				$this->horizontal->reset();
+			}
+		}else{
+			$this->clearTarget();
+			$this->horizontal->reset();
+		}
+		if($tracking){
+			++$this->trackingAlerts;
+		}
+		if($tracking || $gridViolation || $this->centredHits >= 5 || $this->preciseStops >= 4){
+			$this->irregularHits = 0;
+			$this->clearTarget();
+			$this->horizontal->reset();
+			return true;
+		}
+		return false;
+	}
+
+	private function checkTarget(Living $target, Vector3 $position, float $dx, float $dz, float $distanceSquared) : void{
+		$yaw = rad2deg(atan2(-$dx, $dz));
+		$error = Angle::distance($this->yaw, $yaw);
+		if($error > 0.2){
+			$this->clearTarget();
+			return;
+		}
+
+		//compare the height where the view ray crosses the target's vertical axis
+		$feet = $position->y - $target->getOffsetPosition(new Vector3(0, 0, 0))->y;
+		$height = $this->y - tan(deg2rad($this->pitch)) * sqrt($distanceSquared) - $feet;
+		if($height < 0.0 || $height > $target->getSize()->getHeight()){
+			$this->clearTarget();
+			return;
+		}
+		if($this->targetId !== $target->getId() || abs($this->targetHeight - $height) > 0.025){
+			$this->clearTarget();
+		}elseif(($this->targetX - $dx) ** 2 + ($this->targetZ - $dz) ** 2 >= 0.01){
+			$lateral = Angle::distance($yaw, $this->targetYaw) >= 1.5;
+			//knockback directly away from the player may only change the pitch
+			$vertical = abs($this->pitch - $this->targetPitch) >= 0.15 && abs($this->targetHeight - $height) <= 0.001;
+			if($lateral || $vertical){
+				$this->centredHits = $error <= 0.06 ? $this->centredHits + 1 : 0;
+			}
+			if($lateral && $this->mode === InputMode::GAME_PAD){
+				$this->preciseStops = $this->stopped ? $this->preciseStops + 1 : 0;
+			}
+		}
+		$this->targetId = $target->getId();
+		$this->targetX = $dx;
+		$this->targetZ = $dz;
+		$this->targetHeight = $height;
+		$this->targetYaw = $yaw;
+		$this->targetPitch = $this->pitch;
+	}
+}
