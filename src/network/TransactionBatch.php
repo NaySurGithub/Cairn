@@ -27,8 +27,13 @@ final class TransactionBatch{
 	public array $actors = [];
 	/** @var array<string, int> */
 	public array $blocks = [];
+	//at 20 TPS a 100 ms batch normally covers two moves. avoid a separate list for every actor
+	/** @var array<int, Vector3> */
+	private array $first = [];
+	/** @var array<int, Vector3> */
+	private array $second = [];
 	/** @var array<int, list<Vector3>> */
-	private array $previous = [];
+	private array $extra = [];
 	/** @var array<int, true> */
 	private array $invalid = [];
 	private int $samples = 0;
@@ -53,11 +58,14 @@ final class TransactionBatch{
 		if($position === null){
 			$this->invalidateActor($id);
 		}elseif($previous !== null && ($previous->x != $position->x || $previous->y != $position->y || $previous->z != $position->z)){
-			//a probe can cover multiple movement packets for the same actor
-			if(++$this->samples <= 192){
-				$this->previous[$id][] = $previous;
-			}else{
+			if(++$this->samples > 192){
 				$this->invalidateActor($id);
+			}elseif(!isset($this->first[$id])){
+				$this->first[$id] = $previous;
+			}elseif(!isset($this->second[$id])){
+				$this->second[$id] = $previous;
+			}else{
+				$this->extra[$id][] = $previous;
 			}
 		}
 	}
@@ -68,7 +76,13 @@ final class TransactionBatch{
 
 	/** @return list<Vector3> */
 	public function getPreviousPositions(int $id) : array{
-		return $this->previous[$id] ?? [];
+		if(!isset($this->first[$id])){
+			return [];
+		}
+		if(!isset($this->second[$id])){
+			return [$this->first[$id]];
+		}
+		return [$this->first[$id], $this->second[$id], ...($this->extra[$id] ?? [])];
 	}
 
 	public function includeActor(int $id, AxisAlignedBB $bounds) : bool{
@@ -77,7 +91,13 @@ final class TransactionBatch{
 		}
 		if(isset($this->actors[$id])){
 			self::includePosition($bounds, $this->actors[$id]);
-			foreach($this->previous[$id] ?? [] as $position){
+			if(isset($this->first[$id])){
+				self::includePosition($bounds, $this->first[$id]);
+			}
+			if(isset($this->second[$id])){
+				self::includePosition($bounds, $this->second[$id]);
+			}
+			foreach($this->extra[$id] ?? [] as $position){
 				self::includePosition($bounds, $position);
 			}
 		}
@@ -117,7 +137,7 @@ final class TransactionBatch{
 
 	public function clearSpatialChanges() : void{
 		$this->motion = $this->correction = null;
-		$this->actors = $this->blocks = $this->previous = $this->invalid = [];
+		$this->actors = $this->blocks = $this->first = $this->second = $this->extra = $this->invalid = [];
 		$this->samples = 0;
 		$this->clearActors = $this->clearBlocks = false;
 	}

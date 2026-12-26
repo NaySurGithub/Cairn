@@ -53,6 +53,31 @@ final class TransactionQueueTest extends TestCase{
 		self::assertNull($queue->getActorBounds(1, 1_000_000_000));
 	}
 
+	public function testIntermediateActorPositionsSurviveBurstsAndResets() : void{
+		$queue = $this->latency->getTransactions();
+		$start = new Vector3(0, 64, 2);
+		$queue->recordActor(1, $start);
+		self::assertTrue($this->latency->acknowledge($this->probe(0), 1));
+		$batch = $queue->changes();
+		$expected = [];
+		$last = $start;
+		foreach([5, 1, 7, 3] as $z){
+			$expected[] = $last;
+			$last = new Vector3(0, 64, $z);
+			$queue->recordActor(1, $last);
+			$queue->recordActor(1, clone $last);
+			$queue->recordActor(2, new Vector3(0, 64, 100 + $z));
+			self::assertEquals($expected, $batch->getPreviousPositions(1));
+		}
+		$bounds = $queue->getActorBounds(1, 2) ?? throw new \LogicException();
+		self::assertSame(1.0, $bounds->minZ);
+		self::assertSame(7.0, $bounds->maxZ);
+		$batch->gameMode = 0;
+		$queue->reset(false);
+		self::assertSame([], $batch->getPreviousPositions(1));
+		self::assertSame(0, $queue->changes()->gameMode);
+	}
+
 	public function testHistoryExpiresFromReplyTimeForAllCoveredBatches() : void{
 		$queue = $this->latency->getTransactions();
 		$queue->changes()->setBlock(1, 64, 0, 0, 1);
