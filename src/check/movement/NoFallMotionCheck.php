@@ -22,11 +22,11 @@ final class NoFallMotionCheck extends FallCheck{
 	private float $before = 0.0;
 	private float $after = 0.0;
 	private int $capSteps = 0;
-	private float $cap = 0.0;
+	private ?float $cap = null;
 	private bool $confirmed = false;
 
 	protected function clearEvidence() : void{
-		$this->previous = null;
+		$this->previous = $this->cap = null;
 		$this->gravitySteps = $this->recovery = $this->capSteps = 0;
 		$this->confirmed = false;
 	}
@@ -35,11 +35,11 @@ final class NoFallMotionCheck extends FallCheck{
 		if($last->terrain !== FallTerrain::CLEAR || $movement->terrain !== FallTerrain::CLEAR){
 			return $drop > $tolerance;
 		}
-		if($this->confirmed){
-			return $drop > $tolerance;
-		}
 		$previous = $this->previous;
 		$this->previous = $drop;
+		if($this->confirmed){
+			return $drop > $tolerance || ($drop >= 0.0 && $previous !== null && $previous >= 0.45);
+		}
 		if($previous === null){
 			return $drop > $tolerance;
 		}
@@ -50,6 +50,7 @@ final class NoFallMotionCheck extends FallCheck{
 		if(abs($error) <= $tolerance){
 			++$this->gravitySteps;
 			$this->capSteps = 0;
+			$this->cap = null;
 			if($this->recovery > 0 && --$this->recovery === 0){
 				$this->confirmed = true;
 			}
@@ -58,25 +59,23 @@ final class NoFallMotionCheck extends FallCheck{
 
 		$established = $this->gravitySteps >= self::MIN_GRAVITY_STEPS;
 		$this->gravitySteps = $this->recovery = 0;
-		if($established && $previous >= 0.45 && $error > 0.30 + $tolerance && $drop >= 0.0 && $drop < $previous * 0.55){
-			$this->before = $previous;
-			$this->after = $drop;
-			$this->recovery = self::RECOVERY_STEPS;
+		//the first capped step may still be faster than the preceding free fall step
+		if($established){
+			$this->cap = $drop >= 0.25 && $error > $tolerance ? $drop : null;
 			$this->capSteps = 0;
-			return true;
+			if($previous >= 0.45 && $error > 0.30 + $tolerance && $drop >= 0.0 && $drop < $previous * 0.55){
+				$this->before = $previous;
+				$this->after = $drop;
+				$this->recovery = self::RECOVERY_STEPS;
+				return true;
+			}
 		}
 
 		//a real fall also approaches constant speed as drag catches up with gravity
-		if($error > 2.0 * $tolerance && $drop >= 0.25 && abs($drop - $previous) < $tolerance){
-			if($established){
-				$this->cap = $previous;
-				$this->capSteps = 1;
-			}elseif($this->capSteps > 0 && abs($drop - $this->cap) < $tolerance){
-				$this->confirmed = ++$this->capSteps >= self::MIN_CAP_STEPS;
-			}else{
-				$this->capSteps = 0;
-			}
-		}else{
+		if($this->cap !== null && abs($drop - $this->cap) < $tolerance && $error > 2.0 * $tolerance && abs($drop - $previous) < $tolerance){
+			$this->confirmed = ++$this->capSteps >= self::MIN_CAP_STEPS;
+		}elseif(!$established){
+			$this->cap = null;
 			$this->capSteps = 0;
 		}
 		return $drop > $tolerance;
