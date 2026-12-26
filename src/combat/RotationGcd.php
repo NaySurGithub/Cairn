@@ -14,6 +14,7 @@ final class RotationGcd{
 	private const SAMPLE_COUNT = 24;
 	private const TRIAL_COUNT = 8;
 	private const MIN_STEP = 0.006;
+	private const MAX_DIVISOR = 16;
 
 	/** @var list<float> */
 	private array $samples = [];
@@ -113,7 +114,14 @@ final class RotationGcd{
 		//float rotations rarely have an exact divisor. try the largest common step first
 		$smallest = min($samples);
 		$largest = max($samples);
-		for($divisor = 1; $divisor <= 16; ++$divisor){
+		if($minCounts > 1){
+			//the smallest possible step gives the widest range of rounded counts
+			$maxCount = round($largest / ($smallest / self::MAX_DIVISOR));
+			if($maxCount - round($smallest / ($largest / $maxCount)) + 1 < $minCounts){
+				return null;
+			}
+		}
+		for($divisor = 1; $divisor <= self::MAX_DIVISOR; ++$divisor){
 			$step = $smallest / $divisor;
 			if($step < self::MIN_STEP){
 				break;
