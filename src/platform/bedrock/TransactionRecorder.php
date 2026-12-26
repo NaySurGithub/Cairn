@@ -38,10 +38,12 @@ use pocketmine\network\mcpe\protocol\UpdateSubChunkBlocksPacket;
 final class TransactionRecorder{
 	private const BLOCK_RADIUS = 12.0;
 
-	public function __construct(private bool $sameActorIds = false){}
+	/** @param \Closure(AddPlayerPacket) : int $playerUniqueId */
+	public function __construct(private \Closure $playerUniqueId, private bool $sameActorIds = false){}
 
 	public static function watches(int $id) : bool{
-		static $ids;
+		/** @var array<int, true>|null $ids */
+		static $ids = null;
 		if($ids === null){
 			$ids = [];
 			foreach([
@@ -112,7 +114,7 @@ final class TransactionRecorder{
 				if($packet instanceof AddActorPacket){
 					$session->getTransactions()->registerActor($packet->actorUniqueId, $id);
 				}elseif($packet instanceof AddPlayerPacket){
-					$session->getTransactions()->registerActor(self::playerUniqueId($packet), $id);
+					$session->getTransactions()->registerActor(($this->playerUniqueId)($packet), $id);
 				}
 				return $session->recordActor($id, $position);
 			}
@@ -123,20 +125,19 @@ final class TransactionRecorder{
 		return $session->getTransactions()->hasChanges();
 	}
 
-	public static function playerUniqueId(AddPlayerPacket $packet) : int{
-		return isset($packet->abilitiesPacket) ? $packet->abilitiesPacket->getData()->getTargetActorUniqueId() : $packet->abilities->getTargetActorUniqueId();
-	}
-
-	private function recordPosition(PlayerSession $session, int $id, Vector3 $position, int $nowNs) : void{
-		$queue = $session->getTransactions();
-		if($id === $session->actorId){
-			$session->resetCombat();
-			$session->getVelocityChecks()?->discard();
-			$session->getMovementChecks()?->synchronize($nowNs);
-			$queue->changes()->correction = $position;
-		}else{
-			$session->recordActor($id, $position);
+	public function recordPosition(PlayerSession $session, int $id, Vector3 $position, int $nowNs) : bool{
+		if($id !== $session->actorId){
+			return $session->recordActor($id, $position);
 		}
+		$session->resetCombat();
+		$session->getFallObservation()?->reset();
+		$session->getVelocityChecks()?->discard();
+		$movement = $session->getMovementChecks();
+		if($movement !== null && !$movement->getSetback()->awaitsPosition()){
+			$movement->synchronize($nowNs);
+		}
+		$session->getTransactions()->changes()->correction = $position;
+		return true;
 	}
 
 	private function recordBlock(PlayerSession $session, BlockPosition $position, int $layer, int $runtimeId) : void{
@@ -168,12 +169,16 @@ final class TransactionRecorder{
 		}elseif($packet instanceof MovementEffectPacket && $packet->getActorRuntimeId() === $session->actorId){
 			$session->getVelocityChecks()?->discard();
 			$session->getMovementChecks()?->boost($nowNs, $packet->getDuration());
+			$session->getFallObservation()?->exempt($nowNs + 2_500_000_000 + max(0, min(200, $packet->getDuration())) * 50_000_000);
 		}elseif($packet instanceof UpdateAbilitiesPacket && $packet->getData()->getTargetActorUniqueId() === $session->getUniqueId()){
 			$session->getVelocityChecks()?->discard();
 			$session->getMovementChecks()?->synchronize($nowNs);
 		}elseif($packet instanceof SetActorMotionPacket){
 			if($packet->actorRuntimeId === $session->actorId){
 				$session->getMovementChecks()?->recordMotion($packet->motion, $nowNs);
+				if($packet->motion->lengthSquared() > 0.000001){
+					$session->getFallObservation()?->exempt($nowNs + 4_000_000_000);
+				}
 				$motion = clone $packet->motion;
 				$queue->changes()->motion = $motion;
 				$session->getVelocityChecks()?->sent($motion, $session->getInputSequence(), $nowNs);
@@ -237,11 +242,13 @@ final class TransactionRecorder{
 			$queue->reset(true);
 			$session->getMovementChecks()?->reset();
 			$session->resetCombat();
+			$session->getFallObservation()?->reset();
 			$session->getVelocityChecks()?->discard();
 			$session->getMovementChecks()?->synchronize($nowNs);
 			$queue->changes()->correction = clone $packet->position;
 		}elseif($packet instanceof CorrectPlayerMovePredictionPacket && $packet->getPredictionType() === CorrectPlayerMovePredictionPacket::PREDICTION_TYPE_PLAYER){
 			$session->resetCombat();
+			$session->getFallObservation()?->reset();
 			$session->getVelocityChecks()?->discard();
 			$session->getMovementChecks()?->synchronize($nowNs);
 			$queue->changes()->correction = clone $packet->getPosition();

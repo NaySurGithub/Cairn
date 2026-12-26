@@ -70,6 +70,17 @@ final class CombatListener implements Listener{
 
 	/**
 	 * @priority MONITOR
+	 * @handleCancelled true
+	 */
+	public function onFallDamage(EntityDamageEvent $event) : void{
+		$player = $event->getEntity();
+		if($event->getCause() === EntityDamageEvent::CAUSE_FALL && $player instanceof Player){
+			$this->sessions->get($player)?->getFallObservation()?->damage(new AltayPlayer($player), $event->getFinalDamage(), $event->isCancelled());
+		}
+	}
+
+	/**
+	 * @priority MONITOR
 	 */
 	public function onMotion(EntityMotionEvent $event) : void{
 		$entity = $event->getEntity();
@@ -77,6 +88,9 @@ final class CombatListener implements Listener{
 			$nowNs = hrtime(true);
 			$session = $this->sessions->get($entity);
 			$session?->getVelocity()->record($event->getVector(), $nowNs);
+			if($event->getVector()->lengthSquared() > 0.000001){
+				$session?->getFallObservation()?->exempt($nowNs + 4_000_000_000);
+			}
 			$session?->getMovementChecks()?->recordMotion($event->getVector(), $nowNs);
 			if($this->profiler->isEnabled()){
 				$this->profiler->record("velocity", hrtime(true) - $nowNs);

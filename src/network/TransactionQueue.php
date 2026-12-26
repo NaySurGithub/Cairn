@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace cairn\network;
 
+use cairn\state\EffectIds;
 use pocketmine\math\AxisAlignedBB;
 use pocketmine\math\Vector3;
 use function array_key_first;
@@ -73,6 +74,76 @@ final class TransactionQueue{
 			}
 		}
 		return false;
+	}
+
+	public function recordPlayerState(string $name, bool|int|float $value) : void{
+		$last = $this->staged?->playerState[$name] ?? null;
+		if($last === null){
+			foreach(array_reverse($this->pending) as $batch){
+				if(isset($batch->playerState[$name])){
+					$last = $batch->playerState[$name];
+					break;
+				}
+			}
+		}
+		if($value !== ($last ?? $this->confirmed->playerState($name))){
+			$this->changes()->playerState[$name] = $value;
+		}
+	}
+
+	public function hasUnsettledSection(string $key, int $nowNs) : bool{
+		if($this->staged !== null && self::affectsSection($this->staged, $key)){
+			return true;
+		}
+		foreach($this->pending as $batch){
+			if(self::affectsSection($batch, $key)){
+				return true;
+			}
+		}
+		foreach($this->recent as $batch){
+			if($nowNs - $batch->acknowledgedNs <= 200_000_000 && self::affectsSection($batch, $key)){
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private static function affectsSection(TransactionBatch $batch, string $key) : bool{
+		return $batch->clearSections || $batch->clearBlocks || isset($batch->sectionBlocks[$key]) || array_key_exists($key, $batch->sections);
+	}
+
+	public function hasUnsettledFallState() : bool{
+		if($this->staged !== null && self::affectsFall($this->staged)){
+			return true;
+		}
+		foreach($this->pending as $batch){
+			if(self::affectsFall($batch)){
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private static function affectsFall(TransactionBatch $batch) : bool{
+		return $batch->correction !== null || $batch->motion !== null || $batch->gameMode !== null || $batch->playerState !== [] ||
+			array_key_exists(EffectIds::JUMP_BOOST, $batch->effects) || array_key_exists(EffectIds::LEVITATION, $batch->effects) ||
+			array_key_exists(EffectIds::SLOW_FALLING, $batch->effects) || array_key_exists(EffectIds::RESISTANCE, $batch->effects);
+	}
+
+	public function hasUnsettledPlayerState(bool $includeMotion = true) : bool{
+		if($this->staged !== null && self::affectsPlayer($this->staged, $includeMotion)){
+			return true;
+		}
+		foreach($this->pending as $batch){
+			if(self::affectsPlayer($batch, $includeMotion)){
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private static function affectsPlayer(TransactionBatch $batch, bool $includeMotion) : bool{
+		return $batch->correction !== null || ($includeMotion && $batch->motion !== null) || $batch->hasPersistentChanges();
 	}
 
 	public function getSentActor(int $id) : ?Vector3{

@@ -10,6 +10,7 @@ use cairn\player\SessionManager;
 use cairn\utils\Profiler;
 use pocketmine\event\Listener;
 use pocketmine\event\server\DataPacketSendEvent;
+use pocketmine\network\mcpe\protocol\AddPlayerPacket;
 use function hrtime;
 
 final class TransactionListener implements Listener{
@@ -20,7 +21,10 @@ final class TransactionListener implements Listener{
 		private TransactionTask $task,
 		private Profiler $profiler
 	){
-		$this->recorder = new TransactionRecorder(sameActorIds: true);
+		$this->recorder = new TransactionRecorder(
+			static fn(AddPlayerPacket $packet) : int => $packet->abilitiesPacket->getData()->getTargetActorUniqueId(),
+			sameActorIds: true
+		);
 	}
 
 	/**

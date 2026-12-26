@@ -2,6 +2,11 @@ includes:
 	- vendor/phpstan/phpstan-phpunit/extension.neon
 	- vendor/phpstan/phpstan-phpunit/rules.neon
 parameters:
+	scanFiles:
+		- vendor/altayofficial/nbt/tests/phpstan/stubs/encoding.php
+	excludePaths:
+		- src/platform/aquarelay
+		- tests/integration/aquarelay.php
 	level: max
 	phpVersion: 80300
 	paths:

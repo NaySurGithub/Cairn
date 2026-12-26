@@ -8,6 +8,7 @@ final readonly class BlockState{
 	public function __construct(
 		public int $terrain,
 		public bool $solid = false,
-		public bool $hazard = false
+		public bool $hazard = false,
+		public bool $fallExempt = false
 	){}
 }

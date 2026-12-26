@@ -14,6 +14,7 @@ use pocketmine\block\Bed;
 use pocketmine\block\Cactus;
 use pocketmine\block\Campfire;
 use pocketmine\block\Cobweb;
+use pocketmine\block\HayBale;
 use pocketmine\block\Liquid;
 use pocketmine\block\Magma;
 use pocketmine\block\NetherPortal;
@@ -64,7 +65,8 @@ final class AltayWorld implements WorldView{
 			return null;
 		}
 		if($block::class === Air::class){
-			static $air;
+			/** @var BlockState|null $air */
+			static $air = null;
 			return $air ??= new BlockState(MovementTerrain::NORMAL);
 		}
 		$terrain = match(true){
@@ -78,7 +80,8 @@ final class AltayWorld implements WorldView{
 		$hazard = $block instanceof Liquid || $block instanceof BaseFire || $block instanceof Magma ||
 			$block instanceof Cactus || $block instanceof Campfire || $block instanceof WitherRose ||
 			$block instanceof SweetBerryBush || $block instanceof NetherPortal;
-		return new BlockState($terrain, $block->isSolid(), $hazard);
+		return new BlockState($terrain, $block->isSolid(), $hazard, $block instanceof HayBale ||
+			$block::class === "pocketmine\\block\\Scaffolding" || $block::class === "pocketmine\\block\\PaleMossCarpet");
 	}
 
 	public function getBlockCollisionBoxes(AxisAlignedBB $box) : ?array{

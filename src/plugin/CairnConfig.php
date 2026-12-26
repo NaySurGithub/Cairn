@@ -37,6 +37,8 @@ final readonly class CairnConfig{
 		public CheckConfig $fly,
 		public bool $airJumpEnabled,
 		public CheckConfig $airJump,
+		public bool $noFallAEnabled,
+		public CheckConfig $noFallA,
 		public bool $noFallBEnabled,
 		public CheckConfig $noFallB,
 		public bool $velocityAEnabled,
@@ -62,7 +64,7 @@ final readonly class CairnConfig{
 		if(!is_array($checks) || array_diff_key($checks, [
 			"input-rate" => true, "aim-assist" => true, "kill-aura-a" => true, "hitbox-a" => true, "auto-clicker-a" => true, "reach-a" => true,
 			"speed-a" => true, "fly-a" => true, "air-jump-a" => true,
-			"no-fall-b" => true,
+			"no-fall-a" => true, "no-fall-b" => true,
 			"velocity-a" => true, "velocity-b" => true
 		]) !== []){
 			throw new \InvalidArgumentException("Invalid checks section");
@@ -80,6 +82,7 @@ final readonly class CairnConfig{
 		$speed = self::section($checks, "speed-a", $defaults);
 		$fly = self::section($checks, "fly-a", $defaults);
 		$airJump = self::section($checks, "air-jump-a", $defaults);
+		$noFallA = self::section($checks, "no-fall-a", $defaults);
 		$noFallB = self::section($checks, "no-fall-b", $defaults);
 		$velocityA = self::section($checks, "velocity-a", $defaults);
 		$velocityB = self::section($checks, "velocity-b", $defaults);
@@ -107,6 +110,8 @@ final readonly class CairnConfig{
 			self::check($fly, "fly-a"),
 			$airJump["enabled"],
 			self::check($airJump, "air-jump-a"),
+			$noFallA["enabled"],
+			self::check($noFallA, "no-fall-a"),
 			$noFallB["enabled"],
 			self::check($noFallB, "no-fall-b"),
 			$velocityA["enabled"],

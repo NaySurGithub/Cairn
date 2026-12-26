@@ -1,0 +1,5 @@
+name: Cairn
+main: cairn\platform\aquarelay\AquaCairn
+version: 0.1.0
+aquarelay: 1.1.1
+description: Bedrock anti-cheat for AquaRelay

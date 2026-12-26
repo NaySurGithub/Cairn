@@ -1,0 +1,113 @@
+<?php
+
+declare(strict_types=1);
+
+namespace cairn\platform\aquarelay;
+
+use cairn\network\TransactionQueue;
+use cairn\state\BlockSection;
+use cairn\state\BlockState;
+use cairn\state\Position;
+use cairn\state\WorldView;
+use pocketmine\math\AxisAlignedBB;
+use function floor;
+
+final class ClientWorld implements WorldView{
+	private bool $active = true;
+	private int $nowNs = 0;
+	/** @var array<string, BlockSection|null> */
+	private array $frameSections = [];
+
+	public function __construct(private TransactionQueue $queue, private ?BlockPalette $palette){}
+
+	public function beginInput(int $nowNs) : void{
+		$this->nowNs = $nowNs;
+		$this->frameSections = [];
+	}
+
+	public function close() : void{
+		$this->active = false;
+	}
+
+	public function isLoaded() : bool{
+		return $this->active;
+	}
+
+	public function isInLoadedTerrain(Position $position) : bool{
+		return $this->section((int) floor($position->x) >> 4, (int) floor($position->y) >> 4, (int) floor($position->z) >> 4) !== null;
+	}
+
+	public function isChunkLoaded(int $x, int $z) : bool{
+		//the actual coverage is checked per subchunk by getBlockAt()
+		return $this->active && $this->palette !== null;
+	}
+
+	private function section(int $x, int $y, int $z) : ?BlockSection{
+		$key = "$x:$y:$z";
+		if(!array_key_exists($key, $this->frameSections)){
+			$this->frameSections[$key] = !$this->active || $this->palette === null || $this->queue->hasUnsettledSection($key, $this->nowNs)
+				? null : $this->queue->getConfirmed()->getSection($key);
+		}
+		return $this->frameSections[$key];
+	}
+
+	public function getBlockAt(int $x, int $y, int $z) : ?BlockState{
+		$sx = $x >> 4;
+		$sy = $y >> 4;
+		$sz = $z >> 4;
+		$section = $this->section($sx, $sy, $sz);
+		if($section === null || $this->palette === null){
+			return null;
+		}
+		$confirmed = $this->queue->getConfirmed();
+		$key = "$sx:$sy:$sz";
+		$extra = $confirmed->getSectionBlock($key, $x, $y, $z, 1) ?? $section->runtimeId($x, $y, $z, 1);
+		if($extra !== null){
+			$block = $this->palette->get($extra);
+			if($block === null || $block->hazard || $block->solid || $block->terrain !== 0){
+				return $block?->hazard ? $block : null;
+			}
+		}elseif($section->hasLayer(1)){
+			return null;
+		}
+		$id = $confirmed->getSectionBlock($key, $x, $y, $z, 0) ?? $section->runtimeId($x, $y, $z, 0);
+		if($id === null){
+			if($section->hasLayer(0)){
+				return null;
+			}
+			/** @var BlockState|null $air */
+			static $air = null;
+			return $air ??= new BlockState(0);
+		}
+		return $this->palette->get($id);
+	}
+
+	public function getBlockCollisionBoxes(AxisAlignedBB $box) : ?array{
+		if($box->maxX - $box->minX > 8 || $box->maxY - $box->minY > 8 || $box->maxZ - $box->minZ > 8){
+			return null;
+		}
+		$hits = [];
+		$maxX = (int) floor($box->maxX - 0.000001);
+		$maxY = (int) floor($box->maxY - 0.000001);
+		$maxZ = (int) floor($box->maxZ - 0.000001);
+		for($x = (int) floor($box->minX); $x <= $maxX; ++$x){
+			for($z = (int) floor($box->minZ); $z <= $maxZ; ++$z){
+				for($y = (int) floor($box->minY); $y <= $maxY; ++$y){
+					$block = $this->getBlockAt($x, $y, $z);
+					if($block === null || $block->hazard || $block->terrain >= 2){
+						return null;
+					}
+					if($block->solid){
+						$hits[] = new AxisAlignedBB($x, $y, $z, $x + 1, $y + 1, $z + 1);
+					}
+				}
+			}
+		}
+		return $hits;
+	}
+
+	public function hasSupport(AxisAlignedBB $box) : ?bool{
+		$collision = $this->getBlockCollisionBoxes($box);
+		return $collision !== null ? $collision !== [] : null;
+	}
+}

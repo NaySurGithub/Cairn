@@ -10,8 +10,11 @@ use cairn\check\combat\HitboxCheck;
 use cairn\check\combat\KillAuraCheck;
 use cairn\check\combat\ReachCheck;
 use cairn\check\movement\MovementChecks;
+use cairn\check\movement\NoFallCheck;
+use cairn\check\movement\NoFallMotionCheck;
 use cairn\check\movement\VelocityChecks;
 use cairn\check\network\InputRateCheck;
+use cairn\movement\FallObservation;
 use cairn\movement\MovementHistory;
 use cairn\movement\PositionHistory;
 use cairn\movement\velocity\VelocityTracker;
@@ -31,6 +34,7 @@ final class PlayerSession{
 	private VelocityTracker $velocity;
 	private ?VelocityChecks $velocityChecks;
 	private ?MovementChecks $movementChecks;
+	private ?FallObservation $fall = null;
 	private ?InputRateCheck $inputRate;
 	private ?ReachCheck $reach;
 	private ?KillAuraCheck $killAura;
@@ -87,6 +91,10 @@ final class PlayerSession{
 
 	public function isLoading() : bool{
 		return $this->loading;
+	}
+
+	public function getFallObservation() : ?FallObservation{
+		return $this->fall;
 	}
 
 	public function getMovementChecks() : ?MovementChecks{
@@ -231,6 +239,10 @@ final class PlayerSession{
 
 	public function reconfigure(CairnConfig $config) : void{
 		$this->config = $config;
+		$this->fall = $config->noFallAEnabled || $config->noFallBEnabled ? new FallObservation(
+			$config->noFallAEnabled ? new NoFallCheck() : null,
+			$config->noFallBEnabled ? new NoFallMotionCheck() : null
+		) : null;
 		$this->velocityChecks = $config->velocityAEnabled || $config->velocityBEnabled ?
 			new VelocityChecks($config->velocityAEnabled, $config->velocityBEnabled) : null;
 		$this->movementChecks = $config->speedEnabled || $config->flyEnabled || $config->airJumpEnabled ||
@@ -249,6 +261,7 @@ final class PlayerSession{
 			$this->getTransactions()->reset($respawn || $position->world !== $this->position->world);
 		}
 		$this->resetCombat();
+		$this->fall?->reset();
 		$this->movementChecks?->reset();
 		$this->velocityChecks?->discard();
 		$this->movements = new MovementHistory();

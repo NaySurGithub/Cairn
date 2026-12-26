@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace cairn\network;
 
+use cairn\state\BlockSection;
 use pocketmine\math\AxisAlignedBB;
 use pocketmine\math\Vector3;
 use function array_key_exists;
@@ -27,6 +28,16 @@ final class TransactionBatch{
 	public array $actors = [];
 	/** @var array<string, int> */
 	public array $blocks = [];
+	/** @var array<string, BlockSection|null> */
+	public array $sections = [];
+	/** @var array<string, array<string, int>> */
+	public array $sectionBlocks = [];
+	/** @var array<int, array{width: ?float, height: ?float}> */
+	public array $actorSizes = [];
+	/** @var array<string, bool|int|float> */
+	public array $playerState = [];
+	public bool $clearSections = false;
+
 	//at 20 TPS a 100 ms batch normally covers two moves. avoid a separate list for every actor
 	/** @var array<int, Vector3> */
 	private array $first = [];
@@ -122,22 +133,36 @@ final class TransactionBatch{
 		}
 	}
 
+	public function setSection(int $x, int $y, int $z, ?BlockSection $section) : void{
+		$key = "$x:$y:$z";
+		if(count($this->sections) >= 128 && !array_key_exists($key, $this->sections)){
+			$this->clearSections = true;
+			$this->sections = $this->sectionBlocks = [];
+		}
+		$this->sections[$key] = $section;
+		unset($this->sectionBlocks[$key]);
+	}
+
 	public function setBlock(int $x, int $y, int $z, int $layer, int $runtimeId) : void{
 		$key = "$x:$y:$z:$layer";
 		if(count($this->blocks) >= 128 && !isset($this->blocks[$key])){
 			$this->clearBlocks = true;
-			$this->blocks = [];
+			$this->blocks = $this->sectionBlocks = [];
 		}
 		$this->blocks[$key] = $runtimeId;
+		$section = ($x >> 4) . ":" . ($y >> 4) . ":" . ($z >> 4);
+		$this->sectionBlocks[$section][$key] = $runtimeId;
 	}
 
 	public function hasPersistentChanges() : bool{
-		return $this->gameMode !== null || $this->effects !== [] || $this->attributes !== [];
+		return $this->gameMode !== null || $this->effects !== [] || $this->attributes !== [] || $this->playerState !== [];
 	}
 
 	public function clearSpatialChanges() : void{
 		$this->motion = $this->correction = null;
 		$this->actors = $this->blocks = $this->first = $this->second = $this->extra = $this->invalid = [];
+		$this->sections = $this->sectionBlocks = $this->actorSizes = [];
+		$this->clearSections = false;
 		$this->samples = 0;
 		$this->clearActors = $this->clearBlocks = false;
 	}

@@ -6,7 +6,7 @@ namespace cairn\movement;
 
 use cairn\network\LatencyTracker;
 use cairn\network\TransactionQueue;
-use cairn\state\PlayerView;
+use cairn\state\CorrectablePlayer;
 use cairn\state\Position;
 use cairn\state\Size;
 use pocketmine\math\AxisAlignedBB;
@@ -61,7 +61,7 @@ final class MovementSetback{
 		return $this->expected !== null;
 	}
 
-	public function resync(PlayerView $player, LatencyTracker $latency, int $nowNs) : void{
+	public function resync(CorrectablePlayer $player, LatencyTracker $latency, int $nowNs) : void{
 		if($this->expected === null || $nowNs - $this->lastSyncNs < $latency->getResyncIntervalNs($nowNs)){
 			return;
 		}
@@ -106,7 +106,7 @@ final class MovementSetback{
 		return false;
 	}
 
-	public function apply(PlayerView $player, LatencyTracker $latency, bool $useTakeoff, int $nowNs) : bool{
+	public function apply(CorrectablePlayer $player, LatencyTracker $latency, bool $useTakeoff, int $nowNs) : bool{
 		if($this->expected !== null || $this->isPending($latency, $nowNs) || $nowNs < $this->nextNs ||
 			!$player->isConnected() || !$player->isAlive() || $player->isCreative() || $player->isRiding() ||
 			$player->isFlying() || $player->isGliding() || $player->isSleeping() || !$player->hasBlockCollision()){
@@ -146,7 +146,7 @@ final class MovementSetback{
 		return true;
 	}
 
-	private static function destination(PlayerView $player, Position $feet, Size $size, TransactionQueue $queue, int $nowNs, bool $ground) : ?Position{
+	private static function destination(CorrectablePlayer $player, Position $feet, Size $size, TransactionQueue $queue, int $nowNs, bool $ground) : ?Position{
 		if(!$feet->isValid() || $feet->world !== $player->getPosition()->world || $size->getWidth() > 2.0 || $size->getHeight() > 4.0){
 			return null;
 		}

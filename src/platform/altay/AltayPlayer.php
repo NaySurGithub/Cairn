@@ -5,17 +5,20 @@ declare(strict_types=1);
 namespace cairn\platform\altay;
 
 use cairn\state\Actor;
-use cairn\state\PlayerView;
+use cairn\state\CorrectablePlayer;
 use cairn\state\Position;
 use cairn\state\Size;
+use pocketmine\entity\effect\VanillaEffects;
 use pocketmine\entity\Living;
+use pocketmine\inventory\ArmorInventory;
+use pocketmine\item\enchantment\VanillaEnchantments;
 use pocketmine\math\Vector3;
 use pocketmine\network\mcpe\NetworkSession;
 use pocketmine\network\mcpe\protocol\MovePlayerPacket;
 use pocketmine\player\Player;
 use pocketmine\world\Position as ServerPosition;
 
-final readonly class AltayPlayer implements PlayerView{
+final readonly class AltayPlayer implements CorrectablePlayer{
 	public function __construct(private Player $player, private ?NetworkSession $connection = null){}
 
 	public static function actor(Living $target) : Actor{
@@ -116,6 +119,20 @@ final readonly class AltayPlayer implements PlayerView{
 
 	public function hasGravity() : bool{
 		return $this->player->hasGravity();
+	}
+
+	public function allowsFallObservation() : bool{
+		$p = $this->player;
+		if(!$p->isAlive() || $p->isCreative() || $p->getAllowFlight() || $p->isFlying() || $p->isRiding() ||
+			$p->isSleeping() || $p->isGliding() || $p->isSwimming() || !$p->hasGravity() || !$p->hasBlockCollision() ||
+			$p->hasNoClientPredictions()){
+			return false;
+		}
+		$effects = $p->getEffects();
+		$armor = $p->getArmorInventory();
+		return !$effects->has(VanillaEffects::LEVITATION()) && !$effects->has(VanillaEffects::JUMP_BOOST()) &&
+			!$effects->has(VanillaEffects::RESISTANCE()) && ($armor->isSlotEmpty(ArmorInventory::SLOT_FEET) ||
+				!$armor->getBoots()->hasEnchantment(VanillaEnchantments::FEATHER_FALLING()));
 	}
 
 	public function getAllowFlight() : bool{

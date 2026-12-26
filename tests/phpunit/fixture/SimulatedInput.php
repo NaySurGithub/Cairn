@@ -22,7 +22,8 @@ final class SimulatedInput extends PlayerAuthInputPacket{
 		private float $moveX = 0.0,
 		private bool $jump = false,
 		private ?Vector2 $interactionRotation = null,
-		private ?int $interaction = null
+		private ?int $interaction = null,
+		private bool $verticalCollision = false
 	){}
 
 	public function getMoveVecX() : float{
@@ -36,6 +37,7 @@ final class SimulatedInput extends PlayerAuthInputPacket{
 	public function getInputFlags() : BitSet{
 		$flags = new BitSet(PlayerAuthInputFlags::NUMBER_OF_FLAGS);
 		$flags->set(PlayerAuthInputFlags::START_JUMPING, $this->jump);
+		$flags->set(PlayerAuthInputFlags::VERTICAL_COLLISION, $this->verticalCollision);
 		return $flags;
 	}
 

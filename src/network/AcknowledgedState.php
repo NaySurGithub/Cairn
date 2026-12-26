@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace cairn\network;
 
+use cairn\state\BlockSection;
 use pocketmine\math\Vector3;
 use function array_key_first;
 use function count;
@@ -29,6 +30,15 @@ final class AcknowledgedState{
 	/** @var array<string, int> */
 	private array $blocks = [];
 
+	/** @var array<string, BlockSection> */
+	private array $sections = [];
+	/** @var array<string, array<string, int>> */
+	private array $sectionBlocks = [];
+	/** @var array<int, array{width: ?float, height: ?float}> */
+	private array $actorSizes = [];
+	/** @var array<string, bool|int|float> */
+	private array $playerState = [];
+
 	/** @internal */
 	public function apply(TransactionBatch $batch, int $sentNs) : void{
 		if($batch->motion !== null){
@@ -53,11 +63,11 @@ final class AcknowledgedState{
 			$this->attributes[$name] = $value;
 		}
 		if($batch->clearActors){
-			$this->actors = $this->actorTimes = [];
+			$this->actors = $this->actorTimes = $this->actorSizes = [];
 		}
 		foreach($batch->actors as $id => $position){
 			if($position === null){
-				unset($this->actors[$id], $this->actorTimes[$id]);
+				unset($this->actors[$id], $this->actorTimes[$id], $this->actorSizes[$id]);
 			}else{
 				$this->actors[$id] = $position;
 				$this->actorTimes[$id] = $sentNs;
@@ -65,7 +75,7 @@ final class AcknowledgedState{
 		}
 		while(count($this->actors) > 64){
 			$oldest = array_key_first($this->actors);
-			unset($this->actors[$oldest], $this->actorTimes[$oldest]);
+			unset($this->actors[$oldest], $this->actorTimes[$oldest], $this->actorSizes[$oldest]);
 		}
 		if($batch->clearBlocks){
 			$this->blocks = [];
@@ -77,18 +87,51 @@ final class AcknowledgedState{
 		while(count($this->blocks) > 256){
 			unset($this->blocks[array_key_first($this->blocks)]);
 		}
+		if($batch->clearSections || $batch->clearBlocks){
+			$this->sections = $this->sectionBlocks = [];
+		}
+		foreach($batch->sections as $key => $section){
+			unset($this->sections[$key], $this->sectionBlocks[$key]);
+			if($section !== null){
+				$this->sections[$key] = $section;
+			}
+		}
+		foreach($batch->sectionBlocks as $key => $updates){
+			if(isset($this->sections[$key])){
+				$blocks = $updates + ($this->sectionBlocks[$key] ?? []);
+				if(count($blocks) <= 128){
+					$this->sectionBlocks[$key] = $blocks;
+				}else{
+					unset($this->sections[$key], $this->sectionBlocks[$key]);
+				}
+			}
+		}
+		while(count($this->sections) > 160){
+			$key = array_key_first($this->sections);
+			unset($this->sections[$key], $this->sectionBlocks[$key]);
+		}
+		foreach($batch->actorSizes as $id => $size){
+			if(isset($this->actors[$id])){
+				$previous = $this->actorSizes[$id] ?? ["width" => null, "height" => null];
+				$this->actorSizes[$id] = [
+					"width" => $size["width"] ?? $previous["width"],
+					"height" => $size["height"] ?? $previous["height"]
+				];
+			}
+		}
+		$this->playerState = $batch->playerState + $this->playerState;
 	}
 
 	/** @internal */
 	public function clear() : void{
 		$this->clearSpatialChanges();
 		$this->gameMode = null;
-		$this->effects = $this->attributes = [];
+		$this->effects = $this->attributes = $this->playerState = [];
 	}
 
 	/** @internal */
 	public function clearSpatialChanges() : void{
-		$this->actors = $this->actorTimes = $this->blocks = [];
+		$this->actors = $this->actorTimes = $this->actorSizes = $this->blocks = $this->sections = $this->sectionBlocks = [];
 		$this->motion = $this->correction = null;
 		$this->motionSentNs = $this->correctionSentNs = null;
 	}
@@ -133,6 +176,23 @@ final class AcknowledgedState{
 
 	public function getActorPosition(int $id, int $sinceNs = 0) : ?Vector3{
 		return isset($this->actors[$id]) && $this->actorTimes[$id] >= $sinceNs ? clone $this->actors[$id] : null;
+	}
+
+	public function getSection(string $key) : ?BlockSection{
+		return $this->sections[$key] ?? null;
+	}
+
+	public function getSectionBlock(string $section, int $x, int $y, int $z, int $layer) : ?int{
+		return $this->sectionBlocks[$section]["$x:$y:$z:$layer"] ?? null;
+	}
+
+	/** @return array{width: ?float, height: ?float}|null */
+	public function getActorSize(int $id) : ?array{
+		return $this->actorSizes[$id] ?? null;
+	}
+
+	public function playerState(string $name) : bool|int|float|null{
+		return $this->playerState[$name] ?? null;
 	}
 
 	public function getBlockRuntimeId(int $x, int $y, int $z, int $layer = 0) : ?int{

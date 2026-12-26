@@ -47,19 +47,13 @@ interface PlayerView{
 
 	public function hasGravity() : bool;
 
+	public function allowsFallObservation() : bool;
+
 	public function getAllowFlight() : bool;
 
 	public function getMovementSpeed() : float;
 
 	public function getJumpVelocity() : float;
-
-	public function getFallDistance() : float;
-
-	public function setFallDistance(float $distance) : void;
-
-	public function teleport(Position $position) : bool;
-
-	public function resyncMovement(Position $position) : void;
 
 	public function kick(string $reason) : bool;
 }

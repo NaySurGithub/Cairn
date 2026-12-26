@@ -6,10 +6,13 @@ namespace cairn\player;
 
 use cairn\check\movement\AirJumpCheck;
 use cairn\check\movement\FlyCheck;
+use cairn\check\movement\NoFallCheck;
+use cairn\check\movement\NoFallMotionCheck;
 use cairn\check\movement\SpeedCheck;
 use cairn\check\movement\VelocityAxisCheck;
 use cairn\plugin\CairnConfig;
 use cairn\plugin\CheckConfig;
+use cairn\state\CorrectablePlayer;
 use cairn\state\PlayerView;
 use cairn\state\Position;
 use pocketmine\math\AxisAlignedBB;
@@ -23,8 +26,7 @@ final class ViolationPolicy{
 	public function __construct(
 		private \Closure $config,
 		private \Closure $alert,
-		private \Closure $debug,
-		private bool $correct = true
+		private \Closure $debug
 	){}
 
 	/** Returns whether the caller should cancel the action. */
@@ -44,7 +46,10 @@ final class ViolationPolicy{
 		if($rules->kick > 0 && $level >= $rules->kick && $player->kick($config->kickMessage)){
 			return true;
 		}
-		if($this->correct && $rules->setback > 0 && $level >= $rules->setback){
+		if($check === NoFallCheck::NAME || $check === NoFallMotionCheck::NAME){
+			return false;
+		}
+		if($player instanceof CorrectablePlayer && $rules->setback > 0 && $level >= $rules->setback){
 			$corrected = match($check){
 				SpeedCheck::NAME, FlyCheck::NAME, AirJumpCheck::NAME, VelocityAxisCheck::HORIZONTAL, VelocityAxisCheck::VERTICAL =>
 					$session->getMovementChecks()?->correct($player, $session->getLatency(), $check, $nowNs),
@@ -58,7 +63,7 @@ final class ViolationPolicy{
 		return $rules->cancel > 0 && $level >= $rules->cancel;
 	}
 
-	private function setBack(PlayerView $player, ?Position $position) : bool{
+	private function setBack(CorrectablePlayer $player, ?Position $position) : bool{
 		if($position === null || !$position->isValid() || !$player->isConnected() || !$player->isAlive() || $player->isRiding()){
 			return false;
 		}

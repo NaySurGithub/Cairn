@@ -72,6 +72,13 @@ checks:
     cancel: 0
     setback: 1
     kick: 0
+  no-fall-a:
+    enabled: true
+    decay-interval: 60
+    alert: 1
+    cancel: 0
+    setback: 0
+    kick: 0
   no-fall-b:
     enabled: true
     decay-interval: 60

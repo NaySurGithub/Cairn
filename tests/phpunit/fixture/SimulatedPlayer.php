@@ -4,7 +4,11 @@ declare(strict_types=1);
 
 namespace cairn\tests\fixture;
 
+use pocketmine\entity\effect\EffectManager;
 use pocketmine\entity\EntitySizeInfo;
+use pocketmine\inventory\ArmorInventory;
+use pocketmine\item\Item;
+use pocketmine\item\ItemIdentifier;
 use pocketmine\lang\Translatable;
 use pocketmine\math\Vector3;
 use pocketmine\permission\Permission;
@@ -31,6 +35,21 @@ final class SimulatedPlayer extends Player{
 	public float $speed = 0.1;
 	public float $jump = 0.42;
 	public Vector3 $feet;
+
+	private ?EffectManager $testEffects = null;
+	private ?ArmorInventory $testArmor = null;
+
+	public function getEffects() : EffectManager{
+		return $this->testEffects ??= new EffectManager($this);
+	}
+
+	public function getArmorInventory() : ArmorInventory{
+		return $this->testArmor ??= new class($this) extends ArmorInventory{
+			public function getBoots() : Item{
+				return new Item(new ItemIdentifier(123), "Fixture boots");
+			}
+		};
+	}
 
 	public function getAllowFlight() : bool{
 		return $this->allowTestFlight;

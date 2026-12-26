@@ -9,6 +9,7 @@ use cairn\check\combat\HitboxCheck;
 use cairn\check\combat\KillAuraCheck;
 use cairn\check\movement\AirJumpCheck;
 use cairn\check\movement\FlyCheck;
+use cairn\check\movement\NoFallCheck;
 use cairn\check\movement\SpeedCheck;
 use cairn\check\movement\VelocityAxisCheck;
 use cairn\check\network\InputRateCheck;
@@ -22,7 +23,7 @@ use function hrtime;
 final class InputProcessor{
 	public function __construct(private ViolationPolicy $violations, private Profiler $profiler){}
 
-	public function input(PlayerView $player, PlayerSession $session, Input $input, CairnConfig $config, int $nowNs, bool $movementKnown = true, bool $velocityKnown = true, bool $combat = true, bool $cancelMovement = true, bool $usingItemKnown = true) : bool{
+	public function input(PlayerView $player, PlayerSession $session, Input $input, CairnConfig $config, int $nowNs, bool $movementKnown = true, bool $velocityKnown = true, bool $combat = true, bool $cancelMovement = true, bool $usingItemKnown = true, bool $fallKnown = true) : bool{
 		$latency = $session->getLatency();
 		$cancel = false;
 		$failed = $session->recordInput($input->tick, $nowNs);
@@ -30,6 +31,7 @@ final class InputProcessor{
 		$movement = $session->getMovementChecks();
 		if($movement !== null && !$movement->getSetback()->acceptsPosition($input->position)){
 			$session->resetCombat();
+			$session->getFallObservation()?->reset();
 			return true;
 		}
 		if($this->profiler->isEnabled()){
@@ -79,6 +81,14 @@ final class InputProcessor{
 					$this->profiler->record("velocity-checks", hrtime(true) - $startNs);
 				}
 			}
+		}
+
+		$fall = $session->getFallObservation();
+		if($cancel){
+			$fall?->reset();
+		}elseif(($result = $fall?->input($player, $latency, $input, $nowNs, $fallKnown)) !== null){
+			[$check, $detail] = $result;
+			$this->violations->handle($player, $session, $check, $check === NoFallCheck::NAME ? $config->noFallA : $config->noFallB, $nowNs, $detail);
 		}
 
 		if(!$movementKnown){

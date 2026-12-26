@@ -8,6 +8,7 @@ use cairn\movement\MovementSetback;
 use cairn\movement\MovementTerrain;
 use cairn\network\LatencyTracker;
 use cairn\state\Attribute;
+use cairn\state\CorrectablePlayer;
 use cairn\state\EffectIds;
 use cairn\state\GameMode;
 use cairn\state\PlayerView;
@@ -54,7 +55,7 @@ final class MovementChecks{
 		return $this->setback;
 	}
 
-	public function correct(PlayerView $player, LatencyTracker $latency, string $check, int $nowNs) : bool{
+	public function correct(CorrectablePlayer $player, LatencyTracker $latency, string $check, int $nowNs) : bool{
 		if(!$this->setback->apply($player, $latency, $check === AirJumpCheck::NAME, $nowNs)){
 			return false;
 		}
@@ -267,7 +268,7 @@ final class MovementChecks{
 			}elseif(!$airJump){
 				$this->setback->recordJump(null);
 			}
-			$this->lastFallDistance = $player->getFallDistance();
+			$this->lastFallDistance = $player instanceof CorrectablePlayer ? $player->getFallDistance() : 0.0;
 			//losing jump boost cannot undo the initial impulse
 			if($this->takeoffJump === 0.0 || $airJump){
 				$this->takeoffJump = $jump;
