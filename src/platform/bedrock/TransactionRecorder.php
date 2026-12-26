@@ -145,7 +145,7 @@ final class TransactionRecorder{
 		$y = $position->getY();
 		$z = $position->getZ();
 		if($session->isNearby($x + 0.5, $y + 0.5, $z + 0.5, self::BLOCK_RADIUS)){
-			$session->getTransactions()->changes()->setBlock($x, $y, $z, $layer, $runtimeId);
+			$session->getTransactions()->terrainChanges()->setBlock($x, $y, $z, $layer, $runtimeId);
 		}
 	}
 

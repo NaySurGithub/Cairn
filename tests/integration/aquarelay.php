@@ -260,6 +260,8 @@ function integration(RelayListener $listener, BackendServer $backend) : void{
 	ensure($core->getTransactions()->getSentActor(91) === null, "Unique ID failed to remove runtime position");
 	ensure($listener->getSession($player)?->getActor(91) === null, "Unique ID failed to remove target");
 	terrain($player, true);
+	$listener->tick(hrtime(true) - 1_500_000_000);
+	$retired = $player->connection->probeId ?? throw new RuntimeException("No retired probe");
 	ensure($core->getTransactions()->hasUnsettledSection("0:4:0", hrtime(true)), "Cache-backed replacement retained trusted terrain");
 
 	$second = BackendServer::create("second", "127.0.0.1", 19134, 0);
@@ -271,7 +273,8 @@ function integration(RelayListener $listener, BackendServer $backend) : void{
 	downstream($player, MoveActorAbsolutePacket::create(91, new Vector3(3.5, 64.0, 4.5), 0, 0, 0, 0), $backend);
 	ensure($current->getTransactions()->getSentActor(91) === null, "Old backend rewrote active state");
 	$listener->tick(hrtime(true) - 2_000_000_000);
-	ensure(!upstream($player, NetworkStackLatencyPacket::response($id * 1000)), "Old backend ACK committed new state");
+	ensure(upstream($player, NetworkStackLatencyPacket::response($retired * 1000)), "Old backend ACK forwarded");
+	ensure($current->getTransactions()->getConfirmed()->getGameMode() === null, "Old backend ACK committed new state");
 	(new PlayerQuitEvent($player))->call();
 	ensure($listener->getSession($player) === null, "Quit retained session");
 	echo "AquaRelay load, wire dispatch, 2 s acknowledgements, NoFall A/B, actor identity and transfer isolation passed.\n";

@@ -37,7 +37,7 @@ final class TerrainPackets{
 			if($packet->getDimensionId() !== $dimension || abs($x - $chunkX) > 2 || abs($z - $chunkZ) > 2){
 				return;
 			}
-			$changes = $queue->changes();
+			$changes = $queue->terrainChanges();
 			//a new column invalidates old sections even when this transmission uses a blob cache
 			for($y = $baseY; $y <= $maxY; ++$y){
 				$changes->setSection($x, $y, $z, null);
@@ -89,7 +89,7 @@ final class TerrainPackets{
 					}
 				}
 			}
-			$queue->changes()->setSection($x, $y, $z, $section);
+			$queue->terrainChanges()->setSection($x, $y, $z, $section);
 		}
 	}
 }

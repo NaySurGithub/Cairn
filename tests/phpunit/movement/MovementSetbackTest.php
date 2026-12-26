@@ -325,12 +325,12 @@ final class MovementSetbackTest extends TestCase{
 			$setback->resync(new AltayPlayer($this->player, $this->connection), $this->latency, $time);
 			$setback->resync(new AltayPlayer($this->player, $this->connection), $this->latency, $time + 1);
 		}
-		self::assertCount(4, $this->connection->resets);
+		self::assertSame(4, $this->connection->getResetCount());
 		self::assertSame($levels, $this->session->getLevels($now + 19_000_000_000));
 		self::assertFalse($this->input(0, new Vector3(0, 65.62, 0)));
 		self::assertFalse($setback->awaitsPosition());
 		$setback->resync(new AltayPlayer($this->player, $this->connection), $this->latency, $now + 23_000_000_000);
-		self::assertCount(4, $this->connection->resets);
+		self::assertSame(4, $this->connection->getResetCount());
 		self::assertFalse($this->attack());
 		self::assertSame(1, $this->teleports);
 	}
@@ -346,7 +346,7 @@ final class MovementSetbackTest extends TestCase{
 		$this->player->setFallDistance(3.0);
 		$this->player->feet->x = 2.0;
 		$this->task->onRun();
-		self::assertCount(1, $this->connection->resets);
+		self::assertSame(1, $this->connection->getResetCount());
 		self::assertEquals(2.0, $this->connection->resets[0]->x);
 		self::assertSame(3.0, $this->player->getFallDistance());
 		self::assertTrue($this->input(1, new Vector3(0, 65.62, 0)));
@@ -363,9 +363,9 @@ final class MovementSetbackTest extends TestCase{
 		$this->latency->probe($this->connection->sendProbe(...), $this->start + 1);
 		self::assertTrue($this->latency->acknowledge($this->connection->probeId ?? 0, $this->start + 50_000_001));
 		$setback->resync(new AltayPlayer($this->player, $this->connection), $this->latency, $this->start + 499_999_999);
-		self::assertCount(0, $this->connection->resets);
+		self::assertSame(0, $this->connection->getResetCount());
 		$setback->resync(new AltayPlayer($this->player, $this->connection), $this->latency, $this->start + 500_000_000);
-		self::assertCount(1, $this->connection->resets);
+		self::assertSame(1, $this->connection->getResetCount());
 		$this->transactions->onSend(new DataPacketSendEvent([$this->connection], [
 			MovePlayerPacket::create($this->player->getId(), $this->player->getEyePos(), 0, 0, 0,
 				MovePlayerPacket::MODE_RESET, true, 0, null, null, 0)
@@ -373,12 +373,12 @@ final class MovementSetbackTest extends TestCase{
 		$this->latency->probe($this->connection->sendProbe(...), $this->start + 600_000_000);
 		self::assertTrue($this->latency->acknowledge($this->connection->probeId ?? 0, $this->start + 2_600_000_000));
 		$setback->resync(new AltayPlayer($this->player, $this->connection), $this->latency, $this->start + 3_000_000_000);
-		self::assertCount(1, $this->connection->resets);
+		self::assertSame(1, $this->connection->getResetCount());
 		$setback->resync(new AltayPlayer($this->player, $this->connection), $this->latency, $this->start + 4_000_000_000);
-		self::assertCount(2, $this->connection->resets);
+		self::assertSame(2, $this->connection->getResetCount());
 		$this->session->reset(AltayPlayer::position($this->player->getPosition()), $this->start + 5_000_000_000, respawn: true);
 		$setback->resync(new AltayPlayer($this->player, $this->connection), $this->latency, $this->start + 15_000_000_000);
-		self::assertCount(2, $this->connection->resets);
+		self::assertSame(2, $this->connection->getResetCount());
 		self::assertFalse($setback->awaitsPosition());
 	}
 

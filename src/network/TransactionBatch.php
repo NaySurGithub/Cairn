@@ -37,6 +37,8 @@ final class TransactionBatch{
 	/** @var array<string, bool|int|float> */
 	public array $playerState = [];
 	public bool $clearSections = false;
+	/** @var array{int, int, int, int}|null */
+	public ?array $chunkBounds = null;
 
 	//at 20 TPS a 100 ms batch normally covers two moves. avoid a separate list for every actor
 	/** @var array<int, Vector3> */
@@ -133,6 +135,21 @@ final class TransactionBatch{
 		}
 	}
 
+	public function restrictChunks(int $x, int $z, int $radius) : void{
+		$range = [$x - $radius, $x + $radius, $z - $radius, $z + $radius];
+		if($this->chunkBounds !== null){
+			[$minX, $maxX, $minZ, $maxZ] = $this->chunkBounds;
+			$range = [max($minX, $range[0]), min($maxX, $range[1]), max($minZ, $range[2]), min($maxZ, $range[3])];
+		}
+		$this->chunkBounds = $range;
+	}
+
+	/** @param array{int, int, int, int} $bounds */
+	public static function excludesColumn(array $bounds, string $section) : bool{
+		[$x, , $z] = explode(":", $section, 3);
+		return (int) $x < $bounds[0] || (int) $x > $bounds[1] || (int) $z < $bounds[2] || (int) $z > $bounds[3];
+	}
+
 	public function setSection(int $x, int $y, int $z, ?BlockSection $section) : void{
 		$key = "$x:$y:$z";
 		if(count($this->sections) >= 128 && !array_key_exists($key, $this->sections)){
@@ -154,6 +171,10 @@ final class TransactionBatch{
 		$this->sectionBlocks[$section][$key] = $runtimeId;
 	}
 
+	public function affectsPlayerState() : bool{
+		return $this->motion !== null || $this->correction !== null || $this->hasPersistentChanges();
+	}
+
 	public function hasPersistentChanges() : bool{
 		return $this->gameMode !== null || $this->effects !== [] || $this->attributes !== [] || $this->playerState !== [];
 	}
@@ -163,6 +184,7 @@ final class TransactionBatch{
 		$this->actors = $this->blocks = $this->first = $this->second = $this->extra = $this->invalid = [];
 		$this->sections = $this->sectionBlocks = $this->actorSizes = [];
 		$this->clearSections = false;
+		$this->chunkBounds = null;
 		$this->samples = 0;
 		$this->clearActors = $this->clearBlocks = false;
 	}

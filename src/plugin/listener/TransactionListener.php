@@ -11,6 +11,8 @@ use cairn\utils\Profiler;
 use pocketmine\event\Listener;
 use pocketmine\event\server\DataPacketSendEvent;
 use pocketmine\network\mcpe\protocol\AddPlayerPacket;
+use pocketmine\network\mcpe\protocol\MoveActorAbsolutePacket;
+use pocketmine\network\mcpe\protocol\MovePlayerPacket;
 use function hrtime;
 
 final class TransactionListener implements Listener{
@@ -37,10 +39,16 @@ final class TransactionListener implements Listener{
 			if($position === false){
 				continue;
 			}
+			$movingId = $packet instanceof MoveActorAbsolutePacket || $packet instanceof MovePlayerPacket ? $packet->actorRuntimeId : null;
 			foreach($event->getTargets() as $target){
 				$player = $target->getPlayer();
-				if($player !== null && ($session = $this->sessions->get($player)) !== null &&
-					$this->recorder->collect($session, $packet, $position, $nowNs)){
+				if($player === null || ($session = $this->sessions->get($player)) === null){
+					continue;
+				}
+				$changed = $movingId !== null && $position !== null ?
+					$this->recorder->recordPosition($session, $movingId, $position, $nowNs) :
+					$this->recorder->collect($session, $packet, $position, $nowNs);
+				if($changed){
 					$this->task->schedule($target, $session->getLatency());
 				}
 			}

@@ -109,8 +109,12 @@ final class PlayerSession{
 		return $this->killAura;
 	}
 
+	public function hasCustomCamera() : bool{
+		return $this->customCamera || $this->cameraAttached || $this->cameraTarget;
+	}
+
 	public function getHitbox() : ?HitboxCheck{
-		return $this->customCamera || $this->cameraAttached || $this->cameraTarget ? null : $this->hitbox;
+		return $this->hasCustomCamera() ? null : $this->hitbox;
 	}
 
 	public function getAutoClicker() : ?AutoClickerCheck{

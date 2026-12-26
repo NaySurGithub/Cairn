@@ -12,7 +12,6 @@ use cairn\state\Input;
 use cairn\state\PlayerView;
 use cairn\state\Position;
 use cairn\state\Size;
-use pocketmine\math\AxisAlignedBB;
 use pocketmine\math\Vector3;
 use pocketmine\network\mcpe\protocol\types\entity\EntityMetadataFlags as Flags;
 use function abs;
@@ -35,7 +34,7 @@ final class RelayPlayer implements PlayerView{
 		private AcknowledgedState $state,
 		Vector3 $spawn
 	){
-		$this->position = Position::at($spawn->subtract(0, self::STANDING_OFFSET, 0), $world);
+		$this->position = new Position($spawn->x, $spawn->y - self::STANDING_OFFSET, $spawn->z, $world);
 	}
 
 	public function reset(ClientWorld $world, Vector3 $point) : void{
@@ -43,12 +42,15 @@ final class RelayPlayer implements PlayerView{
 		$this->world = $world;
 		$this->input = null;
 		$this->onGround = false;
-		$this->position = Position::at($point->subtract(0, self::STANDING_OFFSET, 0), $world);
+		$this->position = new Position($point->x, $point->y - self::STANDING_OFFSET, $point->z, $world);
 	}
 
 	public function recordInput(Input $input) : void{
+		$p = $input->position;
+		if($this->input === null || !$p->equals($this->input->position)){
+			$this->position = new Position($p->x, $p->y - self::STANDING_OFFSET, $p->z, $this->world);
+		}
 		$this->input = $input;
-		$this->position = Position::at($input->position->subtract(0, self::STANDING_OFFSET, 0), $this->world);
 		$this->onGround = false;
 	}
 
@@ -57,21 +59,9 @@ final class RelayPlayer implements PlayerView{
 		if(!$measureSupport){
 			return null;
 		}
-		$p = $this->position;
-		$r = $this->getSize()->getWidth() * 0.5;
-		$hits = $this->world->getBlockCollisionBoxes(new AxisAlignedBB(
-			$p->x - $r, $p->y - 0.04, $p->z - $r, $p->x + $r, $p->y + 0.04, $p->z + $r
-		));
-		if($hits === null){
-			return null;
-		}
-		foreach($hits as $box){
-			if(abs($p->y - $box->maxY) <= 0.035){
-				$this->onGround = true;
-				break;
-			}
-		}
-		return $this->onGround;
+		$support = $this->world->standingSupport($this->position, $this->getSize()->getWidth());
+		$this->onGround = $support ?? false;
+		return $support;
 	}
 
 	public function hasPose() : bool{

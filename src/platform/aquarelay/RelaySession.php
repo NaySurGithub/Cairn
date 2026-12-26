@@ -21,6 +21,8 @@ final class RelaySession{
 	public readonly PlayerSession $core;
 	public readonly RelayPlayer $view;
 	public bool $ready = false;
+	private ?Vector3 $expected = null;
+	private ?int $correctionNs = null;
 	/** @var array<int, array{int, float}> */
 	private array $actors = [];
 
@@ -43,9 +45,28 @@ final class RelaySession{
 		$this->core->reset($this->view->getPosition(), $nowNs);
 	}
 
+	public function acceptsPosition(Vector3 $position) : bool{
+		$state = $this->core->getTransactions()->getConfirmed();
+		$sent = $state->getCorrectionSentNs();
+		if($sent !== $this->correctionNs){
+			$this->correctionNs = $sent;
+			$this->expected = $state->getCorrection();
+		}
+		if($this->expected === null){
+			return true;
+		}
+		if($position->distanceSquared($this->expected) <= 6.25){
+			$this->expected = null;
+			return true;
+		}
+		return false;
+	}
+
 	public function resetSpace(Vector3 $point, int $dimension, int $nowNs, bool $resetPersistentState = false) : void{
 		$queue = $this->core->getTransactions();
 		$this->dimension = $dimension;
+		$this->correctionNs = null;
+		$this->expected = null;
 		$this->actors = [];
 		$this->view->reset(new ClientWorld($queue, $this->palette), $point);
 		$this->core->reset($this->view->getPosition(), $nowNs, respawn: $resetPersistentState);

@@ -4,10 +4,70 @@
 
 ## Installation
 
-Place the Cairn plugin archive in your server's `plugins` directory and
-restart Altay. Check the startup log for `Enabling Cairn`. If you use a
-folder plugin loader, copy `plugin.yml`, `src/` and `resources/` into
-`plugins/Cairn/` instead.
+Build a PHAR with 64-bit PHP 8.3 or later and the Phar extension. Each build
+contains its own plugin manifest and only the code needed for that target.
+Builds do not bundle Composer dependencies. The host supplies its protocol
+and math libraries.
+
+```sh
+php -d phar.readonly=0 scripts/build.php altay
+php -d phar.readonly=0 scripts/build.php aquarelay
+```
+
+- **Altay 5.46.0**. Copy `build/Cairn-altay.phar` into the server's `plugins/`
+  directory. Restart and check for `Enabling Cairn`. A development folder
+  loader can also use the root `plugin.yml`, `src/` and `resources/`.
+- **AquaRelay 1.1.1**. Copy `build/Cairn-aquarelay.phar` into the proxy's
+  `plugins/` directory. Restart and check for `Enabled plugin: Cairn`.
+  Clients need to join a backend to initialize a session. A backend plugin
+  is optional.
+
+## Platform coverage
+
+| Check | Altay | AquaRelay |
+| --- | --- | --- |
+| Input rate | Inputs from the network session | Inputs forwarded by the proxy |
+| Reach, Hitbox, KillAura, AutoClicker, Aim Assist | Player inputs, confirmed target state, server melee events | Attack transactions with a known player pose and a confirmed target. Coverage depends on actor metadata and standard camera behavior. |
+| Speed, Fly, AirJump | Applied movement and server collision | Ordered client positions, confirmed player attributes and independently checked terrain from a configured backend palette |
+| NoFall A and B | Applied positions, collision and correlated fall damage when available | Ordered client positions, confirmed ordinary terrain and confirmed player state. Fall damage is unavailable. Equipment coverage currently requires confirmed empty boots. |
+| Velocity A and B | Observed hit and its acknowledged motion | Motion provides an exemption. Measuring a response requires the hit cause and applied movement samples, which the proxy cannot establish from its packet events. |
+
+AquaRelay can cancel checks on attack transactions and sustained input-rate
+violations when configured. It logs or escalates verified movement violations
+using the configured alert and kick thresholds. Positional setbacks require
+authority over the backend player, so they are available on Altay. Server
+corrections observed at the proxy reset measurement windows. Old acknowledgements
+are isolated from the new session during a backend change.
+
+### AquaRelay terrain
+
+For movement coverage, add `palettes.yml` alongside the proxy's Cairn
+`config.yml` in its plugin data directory (`plugins/data/Cairn/` for the
+default layout). Each entry maps one backend name to the exact client
+protocol, the runtime ID mode advertised by that backend and a mapping of
+known runtime IDs. Keep this file paired with the backend version and
+restart the proxy after changing it.
+
+```yaml
+lobby:
+  protocol: 2225
+  hashed: true
+  blocks: {}
+```
+
+Populate `blocks` with integer runtime IDs and one of `air`, `solid`,
+`slippery`, `cushion`, `bounce`, `liquid` or `climbable`. Only classify
+verified full cubes as solid. For an Altay backend with the same version
+as Cairn's locked development dependency, generate a conservative starter
+palette with `php scripts/altay-palette.php lobby > palettes.yml`.
+This requires Cairn's development dependencies and `ext-encoding`.
+Use a palette from the actual backend when its block registry differs.
+
+The proxy reads uncached version 8 and 9 network subchunks and later block
+updates. It waits for the covering latency reply. Unmapped blocks, partial
+shapes, unsupported cache data, missing sections, invalidated chunks and
+changing player state can suspend dependent checks. Combat and input rate
+can still run without a terrain palette when their own evidence is available.
 
 ## Administration
 
@@ -28,8 +88,9 @@ violation level and available measurements. Each check has a distinct colour.
 The level changes from yellow to orange at 3 and red at 8. These colours
 are independent of enforcement thresholds.
 
-These permissions default to operators. If validation fails during a reload,
-Cairn keeps the active settings.
+Altay grants these permissions to operators by default. On AquaRelay, grant
+them in the proxy permission settings. AquaRelay sends alert summaries to the
+proxy log. If validation fails during reload, Cairn keeps the active check settings.
 
 ### Reading reports
 
@@ -205,6 +266,13 @@ starts a new arc for Fly A so the same jump cannot count towards both
 checks. AirJump A has its own action thresholds. Fly A still recognises
 the new arc when AirJump alerts are disabled.
 
+### NoFall A
+
+`no-fall-a` looks for repeated claims of vertical collision during a descent
+through independently verified clear air. It waits for an ordinary supported
+landing to settle. A missing collision flag, missing damage report or
+unconfirmed terrain supplies no violation evidence.
+
 ### NoFall B
 
 `no-fall-b` measures downward travel between consecutive client ticks. After
@@ -224,7 +292,13 @@ A landing already processed by the server, including a cancelled or zero
 damage event, never gets a second attempt. AquaRelay cannot apply server
 damage and only reports the violation.
 
+Both variants observe the same movement segment and report at most one
+violation when both reach a conclusion on that landing. A finding refers to
+the landing, so it leaves the later confirming input alone. Both variants
+default to alerts.
+
 ### Movement allowances
+
 
 Speed, Fly and AirJump use the server's ground state and skip vehicles, gliding,
 creative flight and unloaded terrain. Liquids, bubble columns, ladders,
@@ -271,6 +345,32 @@ composer benchmark
 For changes to a check, include a test that reproduces the behaviour and
 one that covers legitimate play under similar conditions. See the [source layout](#source-layout).
 
+### Integration
+
+`composer test` exercises the Altay listeners with simulated players,
+including accepted input, movement corrections and cancelled fall damage.
+For the AquaRelay fixture, build the PHAR and point the script at the
+Composer autoloader of an AquaRelay 1.1.1 checkout with dependencies installed.
+Use PHP 8.4 with `ext-encoding` available.
+
+```sh
+php -d phar.readonly=0 scripts/build.php aquarelay
+php tests/integration/aquarelay.php /path/to/AquaRelay/vendor/autoload.php
+```
+
+The fixture loads the PHAR with AquaRelay's loader and runs its event dispatcher
+with real encoded packets. It checks state before and after a delayed reply,
+NoFall A/B, removal by actor unique ID, terrain invalidation and backend
+transfers. It does not open sockets or run a game backend.
+
+For a live integration test, start each host with the matching Cairn archive
+and join a test world. Walk, sprint, fall, take knockback, and fight another
+player and a mob. Inspect `/cairn info <player>` on each host. Repeat through
+a proxy with a configured palette, about two seconds of round-trip delay,
+and an in-session backend switch. Check that the new backend sends a fresh
+state, corrections clear ongoing samples, and valid movement and combat
+produce no violations. Use alert thresholds before enabling kicks.
+
 ## Benchmarks
 
 Use `composer benchmark -- --realtime` to run at 20 ticks per second with
@@ -308,6 +408,17 @@ Run `php tests/benchmarks/combat.php` to time KillAura A, Hitbox A and AutoClick
 with 100 simulated players, 50 attacks per tick and a two-second round
 trip. The measurement excludes transaction collection and event dispatch.
 
+Run the AquaRelay integration fixture with `--benchmark` for 100 players,
+20 ticks per second and replies after 40 ticks. It includes the AquaRelay
+dispatcher, packet encoding and lazy decoding, movement inputs, eight
+recipient updates per player and the probe scheduler. It excludes socket
+transport and backend physics.
+
+```sh
+php -d opcache.enable_cli=1 -d opcache.jit_buffer_size=128M -d opcache.jit=tracing \
+  tests/integration/aquarelay.php /path/to/AquaRelay/vendor/autoload.php --benchmark
+```
+
 ## Source layout
 
 | Directory | Responsibility |
@@ -317,5 +428,7 @@ trip. The measurement excludes transaction collection and event dispatch.
 | [movement](src/movement) | Position history, terrain, setbacks and knockback measurements |
 | [network](src/network) | Latency probes, pending transactions and acknowledged state |
 | [player](src/player) | Sessions, violation levels and enforcement |
-| [plugin](src/plugin) | Altay event listeners, configuration, commands and chat |
+| [platform](src/platform) | Host adapters and Bedrock packet translation |
+| [plugin](src/plugin) | Altay listeners and commands, shared configuration |
+| [state](src/state) | Platform-independent input, actor and terrain contracts |
 | [utils](src/utils) | Shared geometry and profiling tools |

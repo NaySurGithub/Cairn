@@ -72,13 +72,33 @@ final class LatencyTracker{
 		return $this->pending !== [];
 	}
 
-	public function acknowledge(int $timestamp, int $nowNs) : bool{
-		//NOTE: PS5 uses microseconds, other clients use nanoseconds or echo the ID. pick a unit, useless Mojang devs
-		$scale = match(true){
+	/** @return array<int, int> */
+	public function detachPending() : array{
+		$pending = $this->pending;
+		$this->pending = [];
+		return $pending;
+	}
+
+	private static function scale(int $timestamp) : int{
+		//the units differ between clients
+		return match(true){
 			$timestamp >= self::MIN_ID * 1_000_000 => 1_000_000,
 			$timestamp >= self::MIN_ID * 1_000 => 1_000,
 			default => 1
 		};
+	}
+
+	public static function probeId(int $timestamp) : ?int{
+		$scale = self::scale($timestamp);
+		if($timestamp % $scale !== 0){
+			return null;
+		}
+		$id = intdiv($timestamp, $scale);
+		return $id >= self::MIN_ID && $id <= self::MAX_ID ? $id : null;
+	}
+
+	public function acknowledge(int $timestamp, int $nowNs) : bool{
+		$scale = self::scale($timestamp);
 		if(($this->scale !== null && $this->scale !== $scale) || $timestamp % $scale !== 0){
 			return false;
 		}

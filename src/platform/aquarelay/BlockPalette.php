@@ -19,7 +19,7 @@ final readonly class BlockPalette{
 		private array $blocks
 	){}
 
-	/** @param array<string, mixed> $data */
+	/** @param mixed[] $data */
 	public static function fromArray(array $data) : self{
 		$protocol = $data["protocol"] ?? null;
 		$hashed = $data["hashed"] ?? null;
@@ -32,6 +32,7 @@ final readonly class BlockPalette{
 			"solid" => new BlockState(MovementTerrain::NORMAL, true),
 			"slippery" => new BlockState(MovementTerrain::SLIPPERY, true),
 			"bounce" => new BlockState(MovementTerrain::BOUNCE, true),
+			"cushion" => new BlockState(MovementTerrain::NORMAL, true, fallExempt: true),
 			"liquid" => new BlockState(MovementTerrain::BOUNCE, hazard: true),
 			"climbable" => new BlockState(MovementTerrain::CLIMBABLE)
 		];

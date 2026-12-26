@@ -30,13 +30,14 @@ final class FallObservation{
 	private ?Position $previous = null;
 	private int $exemptUntil = 0;
 	private int $levelFrames = 0;
+	private int $levelInputs = 0;
 
 	public function __construct(private ?NoFallCheck $collision, private ?NoFallMotionCheck $motion){}
 
 	public function reset() : void{
 		$this->pending = null;
 		$this->previous = null;
-		$this->levelFrames = 0;
+		$this->levelFrames = $this->levelInputs = 0;
 		$this->collision?->reset();
 		$this->motion?->reset();
 	}
@@ -66,6 +67,22 @@ final class FallObservation{
 
 	/** @return array{string, string, ?float}|null */
 	public function input(PlayerView $player, LatencyTracker $latency, Input $input, int $nowNs, bool $eligible) : ?array{
+		if($eligible && $this->pending !== null && $this->pending[0]->position->y === $input->position->y &&
+			$input->tick - $this->pending[0]->tick === 1){
+			if(++$this->levelInputs >= 5){
+				if($this->levelInputs === 5){
+					$this->reset();
+					$this->levelInputs = 5;
+				}else{
+					$this->levelInputs = 6;
+				}
+				$this->pending = [$input, $nowNs];
+				return null;
+			}
+		}else{
+			$this->levelInputs = 0;
+		}
+
 		$queue = $latency->getTransactions();
 		$state = $queue->getConfirmed();
 		$effectNs = $nowNs - ($latency->getRttNs($nowNs) ?? 0) - $latency->getJitterAllowanceNs($nowNs);

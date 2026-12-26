@@ -1,33 +1,19 @@
-![Cairn — Bedrock anti-cheat for Altay](.github/assets/cairn.svg)
+![Cairn — Bedrock anti-cheat](.github/assets/cairn.svg)
 
 <p align="center">
   <a href="docs.md">Documentation</a> ·
   <a href="resources/config.yml">Configuration</a> ·
-  <a href="docs.md#benchmarks">Benchmarks</a> ·
-  <a href="https://github.com/NaySurGithub/Cairn/actions/workflows/ci.yml">CI</a>
+  <a href="docs.md#benchmarks">Benchmarks</a>
 </p>
 
-Cairn checks combat and movement on [Altay](https://github.com/altayofficial/Altay)
-without simulating the Bedrock client every tick. It works with mouse,
-controller and touch controls.
+Cairn is a Bedrock anti-cheat for Altay servers and AquaRelay proxies. Both
+plugins share the same combat, movement, input-rate and latency logic.
+Check availability depends on the state each host can observe.
 
-## What it checks
+1. Build with `php -d phar.readonly=0 scripts/build.php altay` or
+   `php -d phar.readonly=0 scripts/build.php aquarelay`.
+2. Copy the matching PHAR from `build/` into the host's `plugins/` directory and restart it.
+3. Run `/cairn alerts` and `/cairn info <player>` to inspect reports.
 
-| Area | Checks |
-| --- | --- |
-| [Combat](docs.md#combat) | Aim Assist, KillAura, Hitbox, Reach and AutoClicker |
-| [Movement](docs.md#movement) | Speed, Fly, AirJump and Velocity (horizontal and vertical) |
-| [Network](docs.md#network) | Input rate with allowances for bursts and jitter |
-
-Combat checks work against **players and mobs**. If a zombie moves out of
-reach while a hit is in transit, Cairn checks whether it could still have been
-within reach on the attacker's screen.
-
-## Quick start
-
-1. Place `Cairn.phar` in your server's `plugins/` directory and restart Altay.
-2. Run `/cairn alerts` as an operator to see alerts in game.
-3. Use `/cairn info <player>` to inspect a player's violations and latency.
-
-By default, Speed, Fly and AirJump can move players back to a safe position.
-Kicks are disabled. See [Administration](docs.md#administration) for permissions and thresholds.
+See [platform coverage and configuration](docs.md#platform-coverage) for
+AquaRelay terrain setup and enforcement limits.

@@ -39,6 +39,12 @@ final class AcknowledgedState{
 	/** @var array<string, bool|int|float> */
 	private array $playerState = [];
 
+	private int $terrainRevision = 0;
+
+	public function terrainRevision() : int{
+		return $this->terrainRevision;
+	}
+
 	/** @internal */
 	public function apply(TransactionBatch $batch, int $sentNs) : void{
 		if($batch->motion !== null){
@@ -87,6 +93,9 @@ final class AcknowledgedState{
 		while(count($this->blocks) > 256){
 			unset($this->blocks[array_key_first($this->blocks)]);
 		}
+		if($batch->clearSections || $batch->clearBlocks || $batch->sections !== [] || $batch->sectionBlocks !== [] || $batch->chunkBounds !== null){
+			++$this->terrainRevision;
+		}
 		if($batch->clearSections || $batch->clearBlocks){
 			$this->sections = $this->sectionBlocks = [];
 		}
@@ -102,6 +111,13 @@ final class AcknowledgedState{
 				if(count($blocks) <= 128){
 					$this->sectionBlocks[$key] = $blocks;
 				}else{
+					unset($this->sections[$key], $this->sectionBlocks[$key]);
+				}
+			}
+		}
+		if($batch->chunkBounds !== null){
+			foreach($this->sections as $key => $section){
+				if(TransactionBatch::excludesColumn($batch->chunkBounds, $key)){
 					unset($this->sections[$key], $this->sectionBlocks[$key]);
 				}
 			}
@@ -131,6 +147,7 @@ final class AcknowledgedState{
 
 	/** @internal */
 	public function clearSpatialChanges() : void{
+		++$this->terrainRevision;
 		$this->actors = $this->actorTimes = $this->actorSizes = $this->blocks = $this->sections = $this->sectionBlocks = [];
 		$this->motion = $this->correction = null;
 		$this->motionSentNs = $this->correctionSentNs = null;
@@ -183,7 +200,7 @@ final class AcknowledgedState{
 	}
 
 	public function getSectionBlock(string $section, int $x, int $y, int $z, int $layer) : ?int{
-		return $this->sectionBlocks[$section]["$x:$y:$z:$layer"] ?? null;
+		return isset($this->sectionBlocks[$section]) ? ($this->sectionBlocks[$section]["$x:$y:$z:$layer"] ?? null) : null;
 	}
 
 	/** @return array{width: ?float, height: ?float}|null */

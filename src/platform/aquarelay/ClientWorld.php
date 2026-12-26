@@ -10,13 +10,18 @@ use cairn\state\BlockState;
 use cairn\state\Position;
 use cairn\state\WorldView;
 use pocketmine\math\AxisAlignedBB;
+use function abs;
 use function floor;
+use function round;
 
 final class ClientWorld implements WorldView{
 	private bool $active = true;
 	private int $nowNs = 0;
 	/** @var array<string, BlockSection|null> */
 	private array $frameSections = [];
+
+	/** @var array{int, int, float|int, float|int, float|int, bool}|null */
+	private ?array $lastSupport = null;
 
 	public function __construct(private TransactionQueue $queue, private ?BlockPalette $palette){}
 
@@ -80,6 +85,44 @@ final class ClientWorld implements WorldView{
 			return $air ??= new BlockState(0);
 		}
 		return $this->palette->get($id);
+	}
+
+	public function standingSupport(Position $position, float $width) : ?bool{
+		$wire = $this->queue->terrainRevision();
+		$confirmed = $this->queue->getConfirmed()->terrainRevision();
+		$previous = $this->lastSupport;
+		if($previous !== null && $previous[0] === $wire && $previous[1] === $confirmed &&
+			$previous[2] === $position->x && $previous[3] === $position->y && $previous[4] === $position->z){
+			return $previous[5];
+		}
+		if(!$this->isInLoadedTerrain($position)){
+			return null;
+		}
+		$nearest = (int) round($position->y);
+		$aligned = abs($position->y - $nearest) <= 0.035;
+		$base = $aligned ? $nearest : (int) floor($position->y);
+		$top = (int) floor($position->y + 1.8);
+		$radius = $width * 0.5;
+		$xMax = (int) floor($position->x + $radius - 0.000001);
+		$zMax = (int) floor($position->z + $radius - 0.000001);
+		$support = false;
+		for($x = (int) floor($position->x - $radius); $x <= $xMax; ++$x){
+			for($z = (int) floor($position->z - $radius); $z <= $zMax; ++$z){
+				$block = $this->getBlockAt($x, $base - 1, $z);
+				if($block === null || $block->hazard || $block->terrain >= 2){
+					return null;
+				}
+				for($y = $base; $y <= $top; ++$y){
+					$body = $this->getBlockAt($x, $y, $z);
+					if($body === null || $body->solid || $body->hazard || $body->terrain >= 2){
+						return null;
+					}
+				}
+				$support = $support || ($aligned && $block->solid);
+			}
+		}
+		$this->lastSupport = [$wire, $confirmed, $position->x, $position->y, $position->z, $support];
+		return $support;
 	}
 
 	public function getBlockCollisionBoxes(AxisAlignedBB $box) : ?array{

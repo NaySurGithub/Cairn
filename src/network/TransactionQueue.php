@@ -21,12 +21,15 @@ final class TransactionQueue{
 	private ?TransactionBatch $staged = null;
 	/** @var array<int, TransactionBatch> server send time of the following probe => changes */
 	private array $pending = [];
+	private ?int $fallStateNs = null;
+	private ?int $playerStateNs = null;
 	private readonly AcknowledgedState $confirmed;
 	/** @var array<int, Vector3> */
 	private array $sentActors = [];
 	/** @var array<int, int> */
 	private array $actorIds = [];
 	private int $expired = 0;
+	private int $terrainRevision = 0;
 
 	private ?AxisAlignedBB $pendingBounds = null;
 	private int $boundsActor = 0;
@@ -39,6 +42,15 @@ final class TransactionQueue{
 
 	public function changes() : TransactionBatch{
 		return $this->staged ??= new TransactionBatch();
+	}
+
+	public function terrainChanges() : TransactionBatch{
+		++$this->terrainRevision;
+		return $this->changes();
+	}
+
+	public function terrainRevision() : int{
+		return $this->terrainRevision;
 	}
 
 	public function hasChanges() : bool{
@@ -109,19 +121,13 @@ final class TransactionQueue{
 	}
 
 	private static function affectsSection(TransactionBatch $batch, string $key) : bool{
-		return $batch->clearSections || $batch->clearBlocks || isset($batch->sectionBlocks[$key]) || array_key_exists($key, $batch->sections);
+		return $batch->clearSections || $batch->clearBlocks || isset($batch->sectionBlocks[$key]) || array_key_exists($key, $batch->sections) ||
+			($batch->chunkBounds !== null && TransactionBatch::excludesColumn($batch->chunkBounds, $key));
 	}
 
 	public function hasUnsettledFallState() : bool{
-		if($this->staged !== null && self::affectsFall($this->staged)){
-			return true;
-		}
-		foreach($this->pending as $batch){
-			if(self::affectsFall($batch)){
-				return true;
-			}
-		}
-		return false;
+		return ($this->staged !== null && self::affectsFall($this->staged)) ||
+			($this->fallStateNs !== null && isset($this->pending[$this->fallStateNs]));
 	}
 
 	private static function affectsFall(TransactionBatch $batch) : bool{
@@ -130,20 +136,18 @@ final class TransactionQueue{
 			array_key_exists(EffectIds::SLOW_FALLING, $batch->effects) || array_key_exists(EffectIds::RESISTANCE, $batch->effects);
 	}
 
-	public function hasUnsettledPlayerState(bool $includeMotion = true) : bool{
-		if($this->staged !== null && self::affectsPlayer($this->staged, $includeMotion)){
-			return true;
-		}
-		foreach($this->pending as $batch){
-			if(self::affectsPlayer($batch, $includeMotion)){
-				return true;
-			}
-		}
-		return false;
+	public function hasUnsettledPlayerState() : bool{
+		return ($this->staged !== null && $this->staged->affectsPlayerState()) ||
+			($this->playerStateNs !== null && isset($this->pending[$this->playerStateNs]));
 	}
 
-	private static function affectsPlayer(TransactionBatch $batch, bool $includeMotion) : bool{
-		return $batch->correction !== null || ($includeMotion && $batch->motion !== null) || $batch->hasPersistentChanges();
+	private function indexPlayerState(TransactionBatch $batch, int $sentNs) : void{
+		if($batch->affectsPlayerState()){
+			$this->playerStateNs = $sentNs;
+			if(self::affectsFall($batch)){
+				$this->fallStateNs = $sentNs;
+			}
+		}
 	}
 
 	public function getSentActor(int $id) : ?Vector3{
@@ -247,6 +251,7 @@ final class TransactionQueue{
 	public function seal(int $sentNs) : void{
 		if($this->staged !== null){
 			$this->pending[$sentNs] = $this->staged;
+			$this->indexPlayerState($this->staged, $sentNs);
 			$this->staged = null;
 		}
 	}
@@ -285,6 +290,7 @@ final class TransactionQueue{
 	public function reset(bool $full) : void{
 		$this->sentActors = $this->recent = $this->actorIds = [];
 		$this->pendingBounds = null;
+		$this->fallStateNs = $this->playerStateNs = null;
 		if($full){
 			$this->pending = [];
 			$this->staged = null;
@@ -299,6 +305,7 @@ final class TransactionQueue{
 			foreach($this->pending as $time => $batch){
 				if($batch->hasPersistentChanges()){
 					$batch->clearSpatialChanges();
+					$this->indexPlayerState($batch, $time);
 				}else{
 					unset($this->pending[$time]);
 				}

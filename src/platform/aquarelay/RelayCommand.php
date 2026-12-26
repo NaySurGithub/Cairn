@@ -88,7 +88,7 @@ final class RelayCommand extends Command{
 
 	private function info(CommandSender $sender, string $name) : void{
 		foreach($sender->getServer()->getOnlinePlayers() as $player){
-			if(strcasecmp($name, $player->getName()) !== 0 || ($session = $this->listener->getSession($player)) === null){
+			if(!$player instanceof Player || strcasecmp($name, $player->getName()) !== 0 || ($session = $this->listener->getSession($player)) === null){
 				continue;
 			}
 			$core = $session->core;

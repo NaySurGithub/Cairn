@@ -19,6 +19,10 @@ final class SimulatedConnection extends NetworkSession{
 	/** @var list<Vector3> */
 	public array $resets = [];
 
+	public function getResetCount() : int{
+		return count($this->resets);
+	}
+
 	public function sendProbe(int $id) : bool{
 		return $this->sendDataPacket(NetworkStackLatencyPacket::request($id));
 	}
