@@ -10,6 +10,25 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 final class CairnConfigTest extends TestCase{
+	public function testNoFallBSettings() : void{
+		$data = Environment::settings();
+		/** @var array<string, array<string, mixed>> $checks */
+		$checks = $data["checks"];
+		$defaults = CairnConfig::fromArray($data);
+		self::assertTrue($defaults->noFallBEnabled);
+		self::assertSame(1, $defaults->noFallB->alert);
+		self::assertSame(0, $defaults->noFallB->cancel);
+		self::assertSame(0, $defaults->noFallB->setback);
+		self::assertSame(0, $defaults->noFallB->kick);
+
+		$checks["no-fall-b"]["enabled"] = false;
+		$data["checks"] = $checks;
+		self::assertFalse(CairnConfig::fromArray($data)->noFallBEnabled);
+		unset($checks["no-fall-b"]);
+		$data["checks"] = $checks;
+		self::assertEquals($defaults, CairnConfig::fromArray($data));
+	}
+
 	public function testDefaultMovementThresholds() : void{
 		$config = CairnConfig::fromArray(Environment::settings());
 		self::assertSame(2, $config->speed->setback);

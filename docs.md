@@ -205,6 +205,14 @@ starts a new arc for Fly A so the same jump cannot count towards both
 checks. AirJump A has its own action thresholds. Fly A still recognises
 the new arc when AirJump alerts are disabled.
 
+### NoFall B
+
+`no-fall-b` measures downward travel between consecutive client ticks. After
+a normal accelerating fall it looks for an abrupt loss of speed followed by
+a new gravity curve, or a sustained speed cap in clear air. A stable landing
+confirms the result. Uncertain ground, interrupted input and cancelled fall
+damage discard the evidence. Missing damage alone never triggers an alert.
+
 ### Movement allowances
 
 Speed, Fly and AirJump use the server's ground state and skip vehicles, gliding,

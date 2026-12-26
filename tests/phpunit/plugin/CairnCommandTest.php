@@ -79,6 +79,7 @@ final class CairnCommandTest extends TestCase{
 			"speed-a" => F::GOLD . "Speed A",
 			"fly-a" => F::AQUA . "Fly A",
 			"air-jump-a" => F::GREEN . "AirJump A",
+			"no-fall-b" => F::MATERIAL_COPPER . "NoFall B",
 			"hitbox-a" => F::MATERIAL_GOLD . "Hitbox A",
 			"kill-aura-a" => F::MATERIAL_RESIN . "KillAura A",
 			"auto-clicker-a" => F::MATERIAL_EMERALD . "AutoClicker A",
