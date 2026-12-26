@@ -392,7 +392,9 @@ final class RelayListener implements Listener{
 		}
 		$core = $context->core;
 		$latency = $core->getLatency();
-		$packet = $event->getPacket();
+		$input = $id === PlayerAuthInputPacket::NETWORK_ID && !$event->isDecoded() && !$event->isRawBufferModified() ?
+			MovementInput::read($event->getRawBuffer(), $player->getProtocol()) : null;
+		$packet = $input === null ? $event->getPacket() : null;
 
 		$view = $context->view;
 		$queue = $core->getTransactions();
@@ -413,14 +415,18 @@ final class RelayListener implements Listener{
 			}
 			return;
 		}
-		if(!$packet instanceof PlayerAuthInputPacket){
-			return;
+		$normal = $usingItemKnown = true;
+		if($input === null){
+			if(!$packet instanceof PlayerAuthInputPacket){
+				return;
+			}
+			$input = InputPacket::read($packet, $player->getProtocol() >= ProtocolInfo::PROTOCOL_1_21_40);
+			$flags = $packet->getInputFlags();
+			$normal = !$flags->get(PlayerAuthInputFlags::HANDLED_TELEPORT) && !$flags->get(PlayerAuthInputFlags::IN_CLIENT_PREDICTED_VEHICLE) &&
+				!$flags->get(PlayerAuthInputFlags::START_SWIMMING) && !$flags->get(PlayerAuthInputFlags::START_GLIDING) &&
+				!$flags->get(PlayerAuthInputFlags::START_FLYING) && !$flags->get(PlayerAuthInputFlags::START_CRAWLING);
+			$usingItemKnown = !$flags->get(PlayerAuthInputFlags::START_USING_ITEM);
 		}
-		$input = InputPacket::read($packet, $player->getProtocol() >= ProtocolInfo::PROTOCOL_1_21_40);
-		$flags = $packet->getInputFlags();
-		$normal = !$flags->get(PlayerAuthInputFlags::HANDLED_TELEPORT) && !$flags->get(PlayerAuthInputFlags::IN_CLIENT_PREDICTED_VEHICLE) &&
-			!$flags->get(PlayerAuthInputFlags::START_SWIMMING) && !$flags->get(PlayerAuthInputFlags::START_GLIDING) &&
-			!$flags->get(PlayerAuthInputFlags::START_FLYING) && !$flags->get(PlayerAuthInputFlags::START_CRAWLING);
 		$position = $input->position;
 		if(!is_finite($position->x) || !is_finite($position->y) || !is_finite($position->z) ||
 			abs($position->x) > 31_000_000 || abs($position->y) > 31_000_000 || abs($position->z) > 31_000_000){
@@ -434,7 +440,7 @@ final class RelayListener implements Listener{
 		if($this->inputs->input(
 			$view, $core, $input, $this->config, $nowNs, movementKnown: $grounded !== null, velocityKnown: false,
 			combat: $combat && $normal, cancelMovement: false,
-			usingItemKnown: !$flags->get(PlayerAuthInputFlags::START_USING_ITEM), fallKnown: $grounded !== null && $context->palette !== null
+			usingItemKnown: $usingItemKnown, fallKnown: $grounded !== null && $context->palette !== null
 		)){
 			$event->setCancelled();
 			return;
