@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace cairn\check\movement;
 
+use function abs;
 use function ceil;
 use function max;
 use function min;
@@ -17,10 +18,12 @@ final class FlyCheck{
 	private float $jump = 0.0;
 	private int $abovePeak = 0;
 	private int $suspended = 0;
+	private ?float $previous = null;
 
 	public function reset() : void{
 		$this->airTicks = $this->abovePeak = $this->suspended = 0;
 		$this->rise = $this->jump = 0.0;
+		$this->previous = null;
 	}
 
 	public function getAirTicks() : int{
@@ -48,6 +51,13 @@ final class FlyCheck{
 			}else{
 				$this->suspended = max(0, $this->suspended - 2);
 			}
+		}
+		$previous = $this->previous;
+		$this->previous = $dy;
+		//the sixth gravity step after a midair stop is still just below the suspension threshold
+		if($this->suspended === 7 && $this->abovePeak < 4 && $previous !== null && $previous < 0.0 &&
+			$dy < $previous - 0.04 && abs($dy - ($previous - 0.08) * 0.98) <= 0.012 + 2.0 * $precision){
+			return false;
 		}
 		if($this->abovePeak >= 4 || $this->suspended >= 7){
 			$this->abovePeak = $this->suspended = 0;

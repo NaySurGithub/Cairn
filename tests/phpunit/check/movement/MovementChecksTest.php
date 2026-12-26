@@ -388,6 +388,23 @@ final class MovementChecksTest extends TestCase{
 		self::assertContains(FlyCheck::NAME, $results);
 	}
 
+	public function testResumingFreeFallDoesNotTriggerFly() : void{
+		$dy = 0.0;
+		for($tick = 0; $tick < 24; ++$tick){
+			if($tick === 12){
+				$dy = 0.0;
+			}
+			self::assertNull($this->input($tick, 0.0, $dy, false));
+			$dy = ($dy - 0.08) * 0.98;
+		}
+
+		//a sustained stop still belongs to fly
+		for(; $tick < 30; ++$tick){
+			self::assertNull($this->input($tick, 0.0, 0.0, false));
+		}
+		self::assertSame(FlyCheck::NAME, $this->input($tick, 0.0, 0.0, false));
+	}
+
 	public function testRepeatedAirJumpsOnlyFlagAirJumpAfterTheGravityStep() : void{
 		foreach([0.42, 0.52, 0.72] as $jump){
 			$this->checks->reset();
