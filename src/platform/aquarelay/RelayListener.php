@@ -24,6 +24,8 @@ use cairn\utils\Profiler;
 use pocketmine\math\Vector3;
 use pocketmine\network\mcpe\protocol\AddActorPacket;
 use pocketmine\network\mcpe\protocol\AddPlayerPacket;
+use pocketmine\network\mcpe\protocol\CameraAimAssistPacket;
+use pocketmine\network\mcpe\protocol\CameraInstructionPacket;
 use pocketmine\network\mcpe\protocol\ChangeDimensionPacket;
 use pocketmine\network\mcpe\protocol\ClientboundPacket;
 use pocketmine\network\mcpe\protocol\InventoryContentPacket;
@@ -181,6 +183,14 @@ final class RelayListener implements Listener{
 	#[EventHandler(EventPriority::MONITOR)]
 	public function onBackend(BackendPacketEvent $event) : void{
 		$id = $event->getPacketId();
+		if(($id === MoveActorAbsolutePacket::NETWORK_ID || $id === MovePlayerPacket::NETWORK_ID) &&
+			!$event->isDecoded() && !$event->isRawBufferModified()){
+			$context = $this->sessions[$event->getPlayer()] ?? null;
+			if($context !== null && $context->backend === $event->getServer()){
+				$this->move($context, $event);
+			}
+			return;
+		}
 		if(!TransactionRecorder::watches($id) && $id !== SetActorLinkPacket::NETWORK_ID &&
 			$id !== LevelChunkPacket::NETWORK_ID && $id !== SubChunkPacket::NETWORK_ID && $id !== MobArmorEquipmentPacket::NETWORK_ID &&
 			$id !== InventoryContentPacket::NETWORK_ID && $id !== InventorySlotPacket::NETWORK_ID &&
@@ -194,11 +204,6 @@ final class RelayListener implements Listener{
 		}
 		if(($id === LevelChunkPacket::NETWORK_ID || $id === SubChunkPacket::NETWORK_ID || $id === NetworkChunkPublisherUpdatePacket::NETWORK_ID) &&
 			$context?->palette === null){
-			return;
-		}
-		if($context !== null && ($id === MoveActorAbsolutePacket::NETWORK_ID || $id === MovePlayerPacket::NETWORK_ID) &&
-			!$event->isDecoded() && !$event->isRawBufferModified()){
-			$this->move($context, $event);
 			return;
 		}
 		$packet = $event->getPacket();
@@ -241,6 +246,7 @@ final class RelayListener implements Listener{
 				$move = [$packet->actorRuntimeId, new Vector3($point->x, $point->y, $point->z)];
 			}
 			if(strlen($raw) < 64 && count($this->moves[$protocol] ?? []) < 256){
+				//the same position message can be sent by a backend to several recipients
 				$this->moves[$protocol][$raw] = $move;
 			}
 		}
@@ -286,6 +292,9 @@ final class RelayListener implements Listener{
 		}elseif($packet instanceof AddActorPacket && isset(self::LIVING[$packet->type])){
 			$context->addActor($packet->actorRuntimeId, $packet->actorUniqueId, 0.0);
 			$this->actorSize($context, $packet->actorRuntimeId, $packet->metadata);
+		}elseif($packet instanceof CameraInstructionPacket || $packet instanceof CameraAimAssistPacket){
+			$core->resetCombat();
+			$queue->recordPlayerState("cameraChangedNs", $nowNs);
 		}elseif($packet instanceof RemoveActorPacket){
 			$context->removeActor($packet->actorUniqueId);
 		}elseif($packet instanceof SetActorDataPacket){
@@ -417,14 +426,18 @@ final class RelayListener implements Listener{
 		$grounded = $view->beginInput($nowNs, $pose && $normal && $view->hasMovementState());
 		if($this->inputs->input(
 			$view, $core, $input, $this->config, $nowNs, movementKnown: $grounded !== null, velocityKnown: false,
-			combat: $combat && $normal, cancelMovement: false, fallKnown: $grounded !== null && $context->palette !== null
+			combat: $combat && $normal, cancelMovement: false,
+			usingItemKnown: !$flags->get(PlayerAuthInputFlags::START_USING_ITEM), fallKnown: $grounded !== null && $context->palette !== null
 		)){
 			$event->setCancelled();
 			return;
 		}
 		$previous = $view->getPosition();
 		$view->recordInput($input);
-		$core->recordMovement($previous, $view->getPosition(), $nowNs, false);
+		$current = $view->getPosition();
+		if($current !== $previous){
+			$core->recordMovement($previous, $current, $nowNs, false);
+		}
 	}
 
 	private function latencyReply(Player $player, ?RelaySession $context, ClientPacketEvent $event, int $nowNs) : void{
