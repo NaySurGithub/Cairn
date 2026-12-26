@@ -59,7 +59,7 @@ final class TransactionTask extends Task{
 				}
 			}
 			//sending from the packet event itself would put the probe before the change
-			$id = $latency->beginProbe(hrtime(true));
+			$id = $latency->beginProbe(hrtime(true), scheduled: true);
 			if($id !== null && !$connection->sendDataPacket(NetworkStackLatencyPacket::request($id))){
 				$latency->discardProbe($id);
 			}

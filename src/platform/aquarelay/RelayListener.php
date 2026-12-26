@@ -151,6 +151,7 @@ final class RelayListener implements Listener{
 	public function tick(?int $nowNs = null) : void{
 		$nowNs ??= hrtime(true);
 		$this->moves = [];
+		$profile = $this->profiler->isEnabled();
 		foreach($this->sessions as $player => $context){
 			$connection = $player->getNetworkSession();
 			if(!$connection->isConnected()){
@@ -163,8 +164,8 @@ final class RelayListener implements Listener{
 			$context->ready = true;
 			$core = $context->core;
 			$latency = $core->getLatency();
-			$start = $this->profiler->isEnabled() ? hrtime(true) : null;
-			$id = $latency->beginProbe($nowNs);
+			$start = $profile ? hrtime(true) : null;
+			$id = $latency->beginProbe($nowNs, scheduled: true);
 			if($id !== null){
 				$connection->sendDataPacket(NetworkStackLatencyPacket::request($id));
 				if(!$connection->isConnected()){

@@ -23,6 +23,7 @@ final class LatencyTracker{
 	/** @var array<int, int> probe ID => server send time */
 	private array $pending = [];
 	private ?int $lastProbeNs = null;
+	private int $transactionDueNs = 0;
 	private TransactionQueue $transactions;
 	private ?int $scale = null;
 	private ?int $confirmedNs = null;
@@ -48,16 +49,29 @@ final class LatencyTracker{
 		}
 	}
 
-	public function beginProbe(int $nowNs) : ?int{
+	public function beginProbe(int $nowNs, bool $scheduled = false) : ?int{
+		$baseNs = $nowNs;
 		if($this->lastProbeNs !== null){
-			//allow half a tick of skew between the first input and the next scheduler heartbeat
-			$intervalNs = $this->transactions->hasChanges() ?
-				($this->stagger ? 25_000_000 : self::TRANSACTION_INTERVAL_NS) : self::INTERVAL_NS;
-			if($nowNs - $this->lastProbeNs < $intervalNs){
-				return null;
+			if(!$this->transactions->hasChanges()){
+				if($nowNs - $this->lastProbeNs < self::INTERVAL_NS){
+					return null;
+				}
+			}elseif($this->stagger){
+				//allow half a tick of skew between the first input and the scheduler heartbeat
+				if($nowNs - $this->lastProbeNs < 25_000_000){
+					return null;
+				}
+			}else{
+				//a slightly early heartbeat shouldn't move half the players into the other group
+				if($nowNs + ($scheduled ? 5_000_000 : 0) < $this->transactionDueNs){
+					return null;
+				}
+				//carry early time forward, but always measure RTT from the actual send
+				$baseNs = max($nowNs, $this->transactionDueNs);
 			}
 			$this->stagger = false;
 		}
+		$this->transactionDueNs = $baseNs + self::TRANSACTION_INTERVAL_NS;
 		$this->lastProbeNs = $nowNs;
 		$this->transactions->expire($nowNs);
 		while(($id = array_key_first($this->pending)) !== null && $nowNs - $this->pending[$id] >= self::TIMEOUT_NS){

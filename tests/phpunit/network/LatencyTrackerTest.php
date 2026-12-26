@@ -83,6 +83,31 @@ final class LatencyTrackerTest extends TestCase{
 		self::assertSame(2_000_000_000, $b->getRttNs(2_400_000_000));
 	}
 
+	public function testSchedulerSkewDoesNotMergeProbeGroupsOrAccumulate() : void{
+		$a = new LatencyTracker(true);
+		$b = new LatencyTracker(false);
+		self::assertNotNull($a->beginProbe(0));
+		self::assertNotNull($b->beginProbe(0));
+		for($tick = 1; $tick <= 40; ++$tick){
+			$now = $tick * 50_000_000 + ($tick % 4 < 2 ? 2_000_000 : -2_000_000);
+			foreach([$a, $b] as $i => $tracker){
+				$tracker->getTransactions()->changes()->gameMode = 0;
+				$id = $tracker->beginProbe($now, scheduled: true);
+				self::assertSame(($tick + $i) % 2 === 1, $id !== null);
+				if($id !== null){
+					self::assertTrue($tracker->acknowledge($id, $now + 1_000_000));
+					self::assertSame($now, $tracker->getLastConfirmedSendNs($now + 1_000_000));
+				}
+			}
+		}
+		$b->getTransactions()->changes()->gameMode = 0;
+		self::assertNotNull($b->beginProbe(2_097_000_000, scheduled: true));
+		$b->getTransactions()->changes()->gameMode = 0;
+		self::assertNull($b->beginProbe(2_192_000_000, scheduled: true));
+		self::assertNull($b->beginProbe(2_197_000_000));
+		self::assertNotNull($b->beginProbe(2_202_000_000));
+	}
+
 	public function testDiscardedProbeCannotConfirmItsBatch() : void{
 		$latency = new LatencyTracker();
 		$queue = $latency->getTransactions();
