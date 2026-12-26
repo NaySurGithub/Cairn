@@ -22,7 +22,6 @@ use pocketmine\world\Position;
 
 final class PlayerSession{
 	private CairnConfig $config;
-	private LatencyTracker $latency;
 	private TransactionQueue $transactions;
 	private MovementHistory $movements;
 	private PositionHistory $positions;
@@ -57,8 +56,7 @@ final class PlayerSession{
 	/** @var array<string, ViolationTracker> */
 	private array $violations = [];
 
-	public function __construct(CairnConfig $config, Position $position, int $nowNs, bool $grounded){
-		$this->latency = new LatencyTracker();
+	public function __construct(CairnConfig $config, Position $position, int $nowNs, bool $grounded, private LatencyTracker $latency = new LatencyTracker()){
 		$this->transactions = $this->latency->getTransactions();
 		$this->reconfigure($config);
 		$this->reset($position, $nowNs, $grounded);

@@ -53,6 +53,33 @@ final class LatencyTrackerTest extends TestCase{
 		self::assertNull($latency->getRttNs(12_500_000_000));
 	}
 
+	public function testSimultaneousJoinsSpreadTransactionsWithoutDelayingConfirmation() : void{
+		$manager = new SessionManager(CairnConfig::fromArray(Environment::settings()));
+		$second = new SimulatedConnection(new SimulatedPlayer("Second"));
+		$a = $manager->add($this->connection->getPlayer())->getLatency();
+		$b = $manager->add($second->getPlayer())->getLatency();
+		$a->probe($this->connection, 0);
+		$b->probe($second, 0);
+		$a->getTransactions()->changes()->gameMode = 0;
+		$b->getTransactions()->changes()->gameMode = 1;
+		for($tick = 1; $tick <= 8; ++$tick){
+			$now = $tick * 50_000_000;
+			$a->probe($this->connection, $now);
+			$b->probe($second, $now);
+			self::assertSame(2 + $tick, $this->connection->probes + $second->probes);
+			$a->getTransactions()->changes()->gameMode = 0;
+			$b->getTransactions()->changes()->gameMode = 1;
+		}
+		self::assertSame(5, $this->connection->probes);
+		self::assertSame(5, $second->probes);
+		self::assertTrue($a->acknowledge($this->connection->probeId ?? 0, 2_350_000_000));
+		self::assertTrue($b->acknowledge($second->probeId ?? 0, 2_400_000_000));
+		self::assertSame(0, $a->getTransactions()->getConfirmed()->getGameMode());
+		self::assertSame(1, $b->getTransactions()->getConfirmed()->getGameMode());
+		self::assertSame(2_000_000_000, $a->getRttNs(2_400_000_000));
+		self::assertSame(2_000_000_000, $b->getRttNs(2_400_000_000));
+	}
+
 	public function testOutOfOrderExpiredAndFailedProbes() : void{
 		$latency = new LatencyTracker();
 		$first = $this->send($latency, 0);

@@ -32,7 +32,7 @@ final class LatencyTracker{
 	private int $jitterNs = 0;
 	private int $lastSampleNs = 0;
 
-	public function __construct(){
+	public function __construct(private bool $stagger = false){
 		$this->transactions = new TransactionQueue();
 	}
 
@@ -41,9 +41,13 @@ final class LatencyTracker{
 	}
 
 	public function probe(NetworkSession $connection, int $nowNs) : void{
-		$intervalNs = $this->transactions->hasChanges() ? self::TRANSACTION_INTERVAL_NS : self::INTERVAL_NS;
-		if($this->lastProbeNs !== null && $nowNs - $this->lastProbeNs < $intervalNs){
-			return;
+		if($this->lastProbeNs !== null){
+			$intervalNs = $this->transactions->hasChanges() ?
+				($this->stagger ? 50_000_000 : self::TRANSACTION_INTERVAL_NS) : self::INTERVAL_NS;
+			if($nowNs - $this->lastProbeNs < $intervalNs){
+				return;
+			}
+			$this->stagger = false;
 		}
 		$this->lastProbeNs = $nowNs;
 		$this->transactions->expire($nowNs);
