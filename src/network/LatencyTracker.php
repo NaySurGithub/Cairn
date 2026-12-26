@@ -42,12 +42,19 @@ final class LatencyTracker{
 
 	/** @param \Closure(int) : bool $send */
 	public function probe(\Closure $send, int $nowNs) : void{
+		$id = $this->beginProbe($nowNs);
+		if($id !== null && !$send($id)){
+			$this->discardProbe($id);
+		}
+	}
+
+	public function beginProbe(int $nowNs) : ?int{
 		if($this->lastProbeNs !== null){
 			//allow half a tick of skew between the first input and the next scheduler heartbeat
 			$intervalNs = $this->transactions->hasChanges() ?
 				($this->stagger ? 25_000_000 : self::TRANSACTION_INTERVAL_NS) : self::INTERVAL_NS;
 			if($nowNs - $this->lastProbeNs < $intervalNs){
-				return;
+				return null;
 			}
 			$this->stagger = false;
 		}
@@ -63,9 +70,11 @@ final class LatencyTracker{
 		//freeze before calling send handlers. nested sends belong to the next probe
 		$this->transactions->seal($nowNs);
 		$this->pending[$id] = $nowNs;
-		if(!$send($id)){
-			unset($this->pending[$id]);
-		}
+		return $id;
+	}
+
+	public function discardProbe(int $id) : void{
+		unset($this->pending[$id]);
 	}
 
 	public function hasPending() : bool{

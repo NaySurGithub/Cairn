@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace cairn\plugin\listener;
 
 use cairn\platform\altay\AltayPlayer;
+use cairn\platform\altay\AltayWorld;
 use cairn\player\SessionManager;
 use cairn\utils\Profiler;
 use pocketmine\event\entity\EntityTeleportEvent;
@@ -47,7 +48,19 @@ final class PlayerListener implements Listener{
 	public function onMove(PlayerMoveEvent $event) : void{
 		$nowNs = hrtime(true);
 		$player = $event->getPlayer();
-		$this->sessions->get($player)?->recordMovement(AltayPlayer::position($event->getFrom()), AltayPlayer::position($event->getTo()), $nowNs, $player->isOnGround() && !$player->isRiding());
+		$session = $this->sessions->get($player);
+		if($session === null){
+			return;
+		}
+		$from = $event->getFrom();
+		$to = $event->getTo();
+		$grounded = $player->isOnGround() && !$player->isRiding();
+		if($from->world !== $to->world){
+			$session->reset(AltayPlayer::position($to), $nowNs, $grounded);
+		}else{
+			$world = $to->world;
+			$session->recordDisplacement($from, $to, $world !== null && $world->isLoaded() ? AltayWorld::from($world) : null, $nowNs, $grounded);
+		}
 		if($this->profiler->isEnabled()){
 			$this->profiler->record("movement", hrtime(true) - $nowNs);
 		}

@@ -172,6 +172,11 @@ final class TransactionQueue{
 	/** Returns whether this started a new batch. */
 	public function recordActor(int $id, ?Vector3 $position) : bool{
 		$previous = $this->sentActors[$id] ?? null;
+		if($previous !== null && $position !== null && $this->staged !== null){
+			$this->sentActors[$id] = $position;
+			$this->staged->setActor($id, $position, $previous);
+			return false;
+		}
 		if($position === null && $previous === null){
 			return false;
 		}

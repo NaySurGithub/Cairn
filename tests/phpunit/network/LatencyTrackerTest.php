@@ -83,6 +83,21 @@ final class LatencyTrackerTest extends TestCase{
 		self::assertSame(2_000_000_000, $b->getRttNs(2_400_000_000));
 	}
 
+	public function testDiscardedProbeCannotConfirmItsBatch() : void{
+		$latency = new LatencyTracker();
+		$queue = $latency->getTransactions();
+		$queue->changes()->gameMode = 1;
+		$id = $latency->beginProbe(0);
+		self::assertNotNull($id);
+		$latency->discardProbe($id);
+		self::assertFalse($latency->acknowledge($id, 10_000_000));
+		self::assertNull($queue->getConfirmed()->getGameMode());
+		$next = $latency->beginProbe(500_000_000);
+		self::assertNotNull($next);
+		self::assertTrue($latency->acknowledge($next, 2_500_000_000));
+		self::assertSame(1, $queue->getConfirmed()->getGameMode());
+	}
+
 	public function testOutOfOrderExpiredAndFailedProbes() : void{
 		$latency = new LatencyTracker();
 		$first = $this->send($latency, 0);

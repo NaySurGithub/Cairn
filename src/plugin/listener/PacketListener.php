@@ -86,7 +86,10 @@ final class PacketListener implements Listener{
 			return;
 		}
 
-		$latency->probe(static fn(int $id) : bool => $connection->sendDataPacket(NetworkStackLatencyPacket::request($id)), $nowNs);
+		$id = $latency->beginProbe($nowNs);
+		if($id !== null && !$connection->sendDataPacket(NetworkStackLatencyPacket::request($id))){
+			$latency->discardProbe($id);
+		}
 		if($this->processor->input(new AltayPlayer($player), $session, InputPacket::read($packet), $this->sessions->getConfig(), $nowNs)){
 			$event->cancel();
 		}

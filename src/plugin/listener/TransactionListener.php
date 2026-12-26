@@ -45,8 +45,8 @@ final class TransactionListener implements Listener{
 				if($player === null || ($session = $this->sessions->get($player)) === null){
 					continue;
 				}
-				$changed = $movingId !== null && $position !== null ?
-					$this->recorder->recordPosition($session, $movingId, $position, $nowNs) :
+				$changed = $movingId !== null && $movingId !== $session->actorId && $position !== null ?
+					$session->recordActor($movingId, $position) :
 					$this->recorder->collect($session, $packet, $position, $nowNs);
 				if($changed){
 					$this->task->schedule($target, $session->getLatency());

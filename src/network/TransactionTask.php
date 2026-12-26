@@ -56,7 +56,10 @@ final class TransactionTask extends Task{
 				continue;
 			}
 			//sending from the packet event itself would put the probe before the change
-			$latency->probe(static fn(int $id) : bool => $connection->sendDataPacket(NetworkStackLatencyPacket::request($id)), hrtime(true));
+			$id = $latency->beginProbe(hrtime(true));
+			if($id !== null && !$connection->sendDataPacket(NetworkStackLatencyPacket::request($id))){
+				$latency->discardProbe($id);
+			}
 		}
 		if($this->profiler->isEnabled()){
 			$this->profiler->record("transaction-send", hrtime(true) - $startNs);

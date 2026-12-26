@@ -22,6 +22,7 @@ use cairn\network\LatencyTracker;
 use cairn\network\TransactionQueue;
 use cairn\plugin\CairnConfig;
 use cairn\state\Position;
+use cairn\state\WorldView;
 use pocketmine\math\Vector3;
 
 final class PlayerSession{
@@ -170,7 +171,10 @@ final class PlayerSession{
 	}
 
 	public function recordActor(int $id, Vector3 $position) : bool{
-		$nearby = $this->position->distanceSquared($position) <= self::ACTOR_RADIUS ** 2;
+		$dx = $this->position->x - $position->x;
+		$dy = $this->position->y - $position->y;
+		$dz = $this->position->z - $position->z;
+		$nearby = $dx * $dx + $dy * $dy + $dz * $dz <= self::ACTOR_RADIUS ** 2;
 		return $this->transactions->recordActor($id, $nearby ? $position : null);
 	}
 
@@ -282,11 +286,15 @@ final class PlayerSession{
 			$this->reset($to, $nowNs, $grounded);
 			return;
 		}
-		if($from->distanceSquared($to) === 0.0){
+		$this->recordDisplacement($from, $to, $to->world, $nowNs, $grounded);
+	}
+
+	public function recordDisplacement(Vector3 $from, Vector3 $to, ?WorldView $world, int $nowNs, bool $grounded) : void{
+		if($from->x == $to->x && $from->y == $to->y && $from->z == $to->z){
 			return;
 		}
 		$this->movements->record($from, $to);
-		$this->position = $this->positions->record($to, $nowNs);
+		$this->position = $this->positions->recordPoint($to, $world, $nowNs);
 		if($grounded){
 			$this->lastGrounded = $this->position;
 		}

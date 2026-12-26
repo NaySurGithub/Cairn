@@ -30,7 +30,8 @@ final readonly class AltayPlayer implements CorrectablePlayer{
 	}
 
 	public static function position(ServerPosition $position) : Position{
-		return Position::at($position, $position->isValid() ? AltayWorld::from($position->getWorld()) : null);
+		$world = $position->world;
+		return Position::at($position, $world !== null && $world->isLoaded() ? AltayWorld::from($world) : null);
 	}
 
 	public function getPosition() : Position{
