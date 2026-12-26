@@ -11,27 +11,44 @@ use cairn\state\Position;
 use cairn\state\WorldView;
 use pocketmine\math\AxisAlignedBB;
 use function abs;
+use function count;
 use function floor;
 use function round;
 
 final class ClientWorld implements WorldView{
 	private bool $active = true;
 	private int $nowNs = 0;
-	/** @var array<string, BlockSection|null> */
-	private array $frameSections = [];
+	private int $wireRevision = -1;
+	private int $confirmedRevision = -1;
+	/** @var array<string, BlockSection> */
+	private array $sections = [];
+	/** @var array<string, BlockState> */
+	private array $blocks = [];
 
-	/** @var array{int, int, float|int, float|int, float|int, float, bool}|null */
+	/** @var array{float|int, float|int, float|int, float, bool}|null */
 	private ?array $lastSupport = null;
 
 	public function __construct(private TransactionQueue $queue, private ?BlockPalette $palette){}
 
 	public function beginInput(int $nowNs) : void{
 		$this->nowNs = $nowNs;
-		$this->frameSections = [];
+		$wire = $this->queue->terrainRevision();
+		$confirmed = $this->queue->getConfirmed()->terrainRevision();
+		if($wire !== $this->wireRevision || $confirmed !== $this->confirmedRevision){
+			$this->wireRevision = $wire;
+			$this->confirmedRevision = $confirmed;
+			$this->clearCache();
+		}
+	}
+
+	private function clearCache() : void{
+		$this->sections = $this->blocks = [];
+		$this->lastSupport = null;
 	}
 
 	public function close() : void{
 		$this->active = false;
+		$this->clearCache();
 	}
 
 	public function isLoaded() : bool{
@@ -49,14 +66,39 @@ final class ClientWorld implements WorldView{
 
 	private function section(int $x, int $y, int $z) : ?BlockSection{
 		$key = "$x:$y:$z";
-		if(!array_key_exists($key, $this->frameSections)){
-			$this->frameSections[$key] = !$this->active || $this->palette === null || $this->queue->hasUnsettledSection($key, $this->nowNs)
-				? null : $this->queue->getConfirmed()->getSection($key);
+		if(isset($this->sections[$key])){
+			return $this->sections[$key];
 		}
-		return $this->frameSections[$key];
+		//an unsettled section may become usable as the reply ages, without another packet
+		if(!$this->active || $this->palette === null || $this->queue->hasUnsettledSection($key, $this->nowNs)){
+			return null;
+		}
+		$section = $this->queue->getConfirmed()->getSection($key);
+		if($section !== null){
+			if(count($this->sections) >= 16){
+				$this->sections = [];
+			}
+			$this->sections[$key] = $section;
+		}
+		return $section;
 	}
 
 	public function getBlockAt(int $x, int $y, int $z) : ?BlockState{
+		$key = "$x:$y:$z";
+		if(isset($this->blocks[$key])){
+			return $this->blocks[$key];
+		}
+		$block = $this->resolveBlock($x, $y, $z);
+		if($block !== null){
+			if(count($this->blocks) >= 64){
+				$this->blocks = [];
+			}
+			$this->blocks[$key] = $block;
+		}
+		return $block;
+	}
+
+	private function resolveBlock(int $x, int $y, int $z) : ?BlockState{
 		$sx = $x >> 4;
 		$sy = $y >> 4;
 		$sz = $z >> 4;
@@ -88,12 +130,10 @@ final class ClientWorld implements WorldView{
 	}
 
 	public function standingSupport(Position $position, float $width) : ?bool{
-		$wire = $this->queue->terrainRevision();
-		$confirmed = $this->queue->getConfirmed()->terrainRevision();
 		$previous = $this->lastSupport;
-		if($previous !== null && $previous[0] === $wire && $previous[1] === $confirmed &&
-			$previous[2] === $position->x && $previous[3] === $position->y && $previous[4] === $position->z && $previous[5] === $width){
-			return $previous[6];
+		if($previous !== null && $previous[0] === $position->x && $previous[1] === $position->y &&
+			$previous[2] === $position->z && $previous[3] === $width){
+			return $previous[4];
 		}
 		if(!$this->isInLoadedTerrain($position)){
 			return null;
@@ -131,7 +171,7 @@ final class ClientWorld implements WorldView{
 				$support = $support || ($aligned && $block->solid);
 			}
 		}
-		$this->lastSupport = [$wire, $confirmed, $position->x, $position->y, $position->z, $width, $support];
+		$this->lastSupport = [$position->x, $position->y, $position->z, $width, $support];
 		return $support;
 	}
 
