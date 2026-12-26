@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace cairn\plugin\listener;
 
+use cairn\platform\altay\AltayPlayer;
 use cairn\player\SessionManager;
 use cairn\utils\Profiler;
 use pocketmine\event\entity\EntityTeleportEvent;
@@ -46,7 +47,7 @@ final class PlayerListener implements Listener{
 	public function onMove(PlayerMoveEvent $event) : void{
 		$nowNs = hrtime(true);
 		$player = $event->getPlayer();
-		$this->sessions->get($player)?->recordMovement($event->getFrom(), $event->getTo(), $nowNs, $player->isOnGround() && !$player->isRiding());
+		$this->sessions->get($player)?->recordMovement(AltayPlayer::position($event->getFrom()), AltayPlayer::position($event->getTo()), $nowNs, $player->isOnGround() && !$player->isRiding());
 		if($this->profiler->isEnabled()){
 			$this->profiler->record("movement", hrtime(true) - $nowNs);
 		}
@@ -58,7 +59,7 @@ final class PlayerListener implements Listener{
 	public function onTeleport(EntityTeleportEvent $event) : void{
 		$entity = $event->getEntity();
 		if($entity instanceof Player){
-			$this->sessions->get($entity)?->reset($event->getTo(), hrtime(true));
+			$this->sessions->get($entity)?->reset(AltayPlayer::position($event->getTo()), hrtime(true));
 		}
 	}
 
@@ -66,6 +67,6 @@ final class PlayerListener implements Listener{
 	 * @priority MONITOR
 	 */
 	public function onRespawn(PlayerRespawnEvent $event) : void{
-		$this->sessions->get($event->getPlayer())?->reset($event->getRespawnPosition(), hrtime(true), respawn: true);
+		$this->sessions->get($event->getPlayer())?->reset(AltayPlayer::position($event->getRespawnPosition()), hrtime(true), respawn: true);
 	}
 }

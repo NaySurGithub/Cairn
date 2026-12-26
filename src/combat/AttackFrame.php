@@ -4,11 +4,11 @@ declare(strict_types=1);
 
 namespace cairn\combat;
 
+use cairn\state\Input;
+use cairn\state\InputMode;
+use cairn\state\InteractionMode;
 use cairn\utils\Angle;
 use pocketmine\math\Vector3;
-use pocketmine\network\mcpe\protocol\PlayerAuthInputPacket;
-use pocketmine\network\mcpe\protocol\types\InputMode;
-use pocketmine\network\mcpe\protocol\types\InteractionMode;
 use function abs;
 use function hypot;
 use function is_finite;
@@ -27,29 +27,30 @@ final readonly class AttackFrame{
 		public float $pitch
 	){}
 
-	public static function fromPacket(int $sequence, PlayerAuthInputPacket $packet, int $nowNs) : ?self{
-		$position = $packet->getPosition();
-		$yaw = $packet->getYaw();
-		$pitch = $packet->getPitch();
+	public static function fromInput(int $sequence, Input $input, int $nowNs) : ?self{
+		$position = $input->position;
+		$yaw = $input->yaw;
+		$pitch = $input->pitch;
 		if(!is_finite($position->x) || !is_finite($position->y) || !is_finite($position->z) ||
 			!is_finite($yaw) || !is_finite($pitch) || abs($pitch) > 90.0){
 			return null;
 		}
-		return new self($sequence, $packet->getTick(), $nowNs, $packet->getInputMode(), $packet->getInteractionMode(), clone $position, $yaw, $pitch);
+		return new self($sequence, $input->tick, $nowNs, $input->mode, $input->interaction, clone $position, $yaw, $pitch);
 	}
 
-	public function forHitbox(PlayerAuthInputPacket $packet) : ?self{
+	public function forHitbox(Input $input) : ?self{
 		if($this->mode !== InputMode::TOUCHSCREEN || $this->interaction === InteractionMode::CROSSHAIR){
 			return $this;
 		}
 		//a direct tap can land anywhere on screen. a missing interaction ray tells us nothing
-		$rotation = $packet->getInteractRotation();
-		if(!is_finite($rotation->x) || !is_finite($rotation->y) || abs($rotation->x) > 90.0 ||
-			($rotation->x === 0.0 && $rotation->y === 0.0) ||
-			(Angle::distance($rotation->y, $this->yaw) < 0.001 && abs($rotation->x - $this->pitch) < 0.001)){
+		$pitch = $input->interactionPitch;
+		$yaw = $input->interactionYaw;
+		if(!is_finite($pitch) || !is_finite($yaw) || abs($pitch) > 90.0 ||
+			($pitch === 0.0 && $yaw === 0.0) ||
+			(Angle::distance($yaw, $this->yaw) < 0.001 && abs($pitch - $this->pitch) < 0.001)){
 			return null;
 		}
-		return new self($this->sequence, $this->tick, $this->timeNs, $this->mode, $this->interaction, $this->position, $rotation->y, $rotation->x);
+		return new self($this->sequence, $this->tick, $this->timeNs, $this->mode, $this->interaction, $this->position, $yaw, $pitch);
 	}
 
 	public function usesCrosshair() : bool{

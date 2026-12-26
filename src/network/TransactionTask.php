@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 namespace cairn\network;
 
+use cairn\platform\altay\AltayPlayer;
 use cairn\player\SessionManager;
 use cairn\utils\Profiler;
 use pocketmine\network\mcpe\NetworkSession;
+use pocketmine\network\mcpe\protocol\NetworkStackLatencyPacket;
 use pocketmine\scheduler\Task;
 use function count;
 use function hrtime;
@@ -42,7 +44,7 @@ final class TransactionTask extends Task{
 			}
 			$setback = $session->getMovementChecks()?->getSetback();
 			if($setback !== null && $setback->awaitsPosition()){
-				$setback->resync($player, $connection, $latency, $startNs);
+				$setback->resync(new AltayPlayer($player, $connection), $latency, $startNs);
 			}
 			$queue = $latency->getTransactions();
 			$queue->expire($startNs);
@@ -54,7 +56,7 @@ final class TransactionTask extends Task{
 				continue;
 			}
 			//sending from the packet event itself would put the probe before the change
-			$latency->probe($connection, hrtime(true));
+			$latency->probe(static fn(int $id) : bool => $connection->sendDataPacket(NetworkStackLatencyPacket::request($id)), hrtime(true));
 		}
 		if($this->profiler->isEnabled()){
 			$this->profiler->record("transaction-send", hrtime(true) - $startNs);

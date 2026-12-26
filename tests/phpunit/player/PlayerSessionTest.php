@@ -4,14 +4,15 @@ declare(strict_types=1);
 
 namespace cairn\tests\player;
 
+use cairn\platform\altay\AltayWorld;
 use cairn\player\PlayerSession;
 use cairn\player\SessionManager;
 use cairn\plugin\CairnConfig;
+use cairn\state\Position;
 use cairn\tests\fixture\Environment;
 use cairn\tests\fixture\SimulatedPlayer;
 use PHPUnit\Framework\TestCase;
 use pocketmine\math\Vector3;
-use pocketmine\world\Position;
 use pocketmine\world\World;
 
 final class PlayerSessionTest extends TestCase{
@@ -72,7 +73,7 @@ final class PlayerSessionTest extends TestCase{
 		$session = $this->makeSession();
 		$world = $this->createStub(World::class);
 		$world->method("isLoaded")->willReturn(true);
-		$session->recordMovement(new Position(0, 64, 0, null), new Position(10, 64, 0, $world), 5, false);
+		$session->recordMovement(new Position(0, 64, 0, null), new Position(10, 64, 0, AltayWorld::from($world)), 5, false);
 		self::assertNull($session->getPositions()->getAtOrBefore(4));
 		self::assertNull($session->getMovements()->getDelta());
 		self::assertNull($session->getSetbackPosition());

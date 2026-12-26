@@ -7,14 +7,14 @@ namespace cairn\check\combat;
 use cairn\combat\AttackFrame;
 use cairn\combat\TargetBox;
 use cairn\network\LatencyTracker;
+use cairn\state\Actor;
+use cairn\state\GameMode;
+use cairn\state\InputMode;
+use cairn\state\InteractionMode;
+use cairn\state\PlayerView;
 use cairn\utils\ViewRay;
-use pocketmine\entity\Living;
 use pocketmine\math\AxisAlignedBB;
 use pocketmine\math\Vector3;
-use pocketmine\network\mcpe\protocol\types\GameMode;
-use pocketmine\network\mcpe\protocol\types\InputMode;
-use pocketmine\network\mcpe\protocol\types\InteractionMode;
-use pocketmine\player\Player;
 
 final class HitboxCheck{
 	public const NAME = "hitbox-a";
@@ -69,8 +69,8 @@ final class HitboxCheck{
 		return $failed;
 	}
 
-	public function recordAttack(Player $player, Living $target, LatencyTracker $latency, int $nowNs) : bool{
-		$id = $target->getId();
+	public function recordAttack(PlayerView $player, Actor $target, LatencyTracker $latency, int $nowNs) : bool{
+		$id = $target->id;
 		if($this->targetId !== null){
 			if($id !== $this->targetId && $this->pending !== null){
 				//the next rotation can't be attributed to either tap
@@ -86,7 +86,7 @@ final class HitboxCheck{
 		$probe = $latency->getLastConfirmedSendNs($nowNs);
 		if($frame === null || $last === null || $nowNs - $frame->timeNs > AttackFrame::MAX_AGE_NS ||
 			$probe === null || $nowNs - $probe > 3_000_000_000 || $latency->getReachWindowNs($nowNs) === null ||
-			$player === $target || $player->isSpectator() || $player->isRiding()){
+			$player->getId() === $target->id || $player->isSpectator() || $player->isRiding()){
 			return false;
 		}
 

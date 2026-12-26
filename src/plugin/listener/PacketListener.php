@@ -4,15 +4,9 @@ declare(strict_types=1);
 
 namespace cairn\plugin\listener;
 
-use cairn\check\combat\AimAssistCheck;
-use cairn\check\combat\HitboxCheck;
-use cairn\check\combat\KillAuraCheck;
-use cairn\check\movement\AirJumpCheck;
-use cairn\check\movement\FlyCheck;
-use cairn\check\movement\SpeedCheck;
-use cairn\check\movement\VelocityAxisCheck;
-use cairn\check\network\InputRateCheck;
-use cairn\combat\AttackFrame;
+use cairn\platform\altay\AltayPlayer;
+use cairn\platform\bedrock\InputPacket;
+use cairn\player\InputProcessor;
 use cairn\player\SessionManager;
 use cairn\player\ViolationHandler;
 use cairn\utils\Profiler;
@@ -26,11 +20,15 @@ use pocketmine\network\mcpe\protocol\types\inventory\UseItemOnEntityTransactionD
 use function hrtime;
 
 final class PacketListener implements Listener{
+	private InputProcessor $processor;
+
 	public function __construct(
 		private SessionManager $sessions,
-		private ViolationHandler $violations,
+		ViolationHandler $violations,
 		private Profiler $profiler
-	){}
+	){
+		$this->processor = new InputProcessor($violations->getPolicy(), $profiler);
+	}
 
 	/**
 	 * @priority LOWEST
@@ -88,94 +86,9 @@ final class PacketListener implements Listener{
 			return;
 		}
 
-		$latency->probe($connection, $nowNs);
-		$failed = $session->recordInput($packet->getTick(), $nowNs);
-		$sequence = $session->getInputSequence();
-		$movement = $session->getMovementChecks();
-		if($movement !== null && !$movement->getSetback()->acceptsPosition($packet->getPosition())){
-			$session->resetCombat();
+		$latency->probe(static fn(int $id) : bool => $connection->sendDataPacket(NetworkStackLatencyPacket::request($id)), $nowNs);
+		if($this->processor->input(new AltayPlayer($player), $session, InputPacket::read($packet), $this->sessions->getConfig(), $nowNs)){
 			$event->cancel();
-			return;
-		}
-		if($this->profiler->isEnabled()){
-			$this->profiler->record(InputRateCheck::NAME, hrtime(true) - $nowNs);
-		}
-		if($failed && $this->violations->handle($player, $session, InputRateCheck::NAME, $this->sessions->getConfig()->inputRate, $nowNs)){
-			$event->cancel();
-		}elseif($session->shouldCancelInput($nowNs)){
-			$event->cancel();
-		}
-
-		if($movement !== null){
-			if($event->isCancelled()){
-				$movement->discardInput();
-			}else{
-				$startNs = $this->profiler->isEnabled() ? hrtime(true) : null;
-				$check = $movement->recordInput($player, $latency, $sequence, $nowNs);
-				if($check !== null){
-					$config = $this->sessions->getConfig();
-					$rules = match($check){
-						SpeedCheck::NAME => $config->speed,
-						AirJumpCheck::NAME => $config->airJump,
-						FlyCheck::NAME => $config->fly
-					};
-					if($this->violations->handle($player, $session, $check, $rules, $nowNs, $movement->getMeasurement($check))){
-						$event->cancel();
-					}
-				}
-				if($startNs !== null){
-					$this->profiler->record("movement-checks", hrtime(true) - $startNs);
-				}
-			}
-		}
-
-		$velocity = $session->getVelocityChecks();
-		if($velocity !== null && $velocity->isTracking()){
-			if($event->isCancelled()){
-				$velocity->discard();
-			}else{
-				$startNs = $this->profiler->isEnabled() ? hrtime(true) : null;
-				foreach($velocity->recordInput($player, $packet, $latency, $sequence, $nowNs) as $name => $detail){
-					$config = $this->sessions->getConfig();
-					$rules = $name === VelocityAxisCheck::HORIZONTAL ? $config->velocityA : $config->velocityB;
-					if($this->violations->handle($player, $session, $name, $rules, $nowNs, $detail)){
-						$event->cancel();
-					}
-				}
-				if($startNs !== null){
-					$this->profiler->record("velocity-checks", hrtime(true) - $startNs);
-				}
-			}
-		}
-
-		if($event->isCancelled() || $player->isRiding()){
-			$session->resetCombat();
-			return;
-		}
-		$session->getAutoClicker()?->recordInput($sequence, $packet->getInputMode(), $nowNs);
-		$aura = $session->getKillAura();
-		$hitbox = $session->getHitbox();
-		$reach = $session->getReach();
-		$frame = $aura !== null || $hitbox !== null || $reach !== null ? AttackFrame::fromPacket($sequence, $packet, $nowNs) : null;
-		if($aura !== null && $aura->recordInput($frame)){
-			//the attack was on the previous frame. never cancel the movement confirming it
-			$this->violations->handle($player, $session, KillAuraCheck::NAME, $this->sessions->getConfig()->killAura, $nowNs, $aura->getMeasurement());
-		}
-		if($hitbox !== null && $hitbox->recordInput($frame?->forHitbox($packet))){
-			$this->violations->handle($player, $session, HitboxCheck::NAME, $this->sessions->getConfig()->hitbox, $nowNs, $hitbox->getMeasurement());
-		}
-		$reach?->recordInput($frame);
-		$aim = $session->getAimAssist();
-		if($aim !== null){
-			if($player->isUsingItem()){
-				$aim->reset();
-				return;
-			}
-			$startNs = $this->profiler->isEnabled() ? hrtime(true) : null;
-			$aim->recordInput($sequence, $packet->getInputMode(), $packet->getYaw(), $packet->getPitch(), $packet->getPosition(), $nowNs);
-			if($startNs !== null){
-				$this->profiler->record(AimAssistCheck::NAME, hrtime(true) - $startNs);
-			}
 		}
 	}
 }

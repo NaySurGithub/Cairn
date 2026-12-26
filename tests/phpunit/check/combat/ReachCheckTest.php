@@ -7,6 +7,8 @@ namespace cairn\tests\check\combat;
 use cairn\check\combat\ReachCheck;
 use cairn\combat\AttackFrame;
 use cairn\network\LatencyTracker;
+use cairn\platform\altay\AltayPlayer;
+use cairn\platform\bedrock\InputPacket;
 use cairn\tests\fixture\SimulatedConnection;
 use cairn\tests\fixture\SimulatedInput;
 use cairn\tests\fixture\SimulatedPlayer;
@@ -30,7 +32,7 @@ final class ReachCheckTest extends TestCase{
 
 	private function input(int $tick, int $mode, Vector3 $eyes, int $now, ?int $interaction = null) : void{
 		$packet = new SimulatedInput($tick, $mode, testPosition: $eyes, interaction: $interaction);
-		$this->reach->recordInput(AttackFrame::fromPacket($tick, $packet, $now));
+		$this->reach->recordInput(AttackFrame::fromInput($tick, InputPacket::read($packet), $now));
 	}
 
 	protected function setUp() : void{
@@ -44,7 +46,7 @@ final class ReachCheckTest extends TestCase{
 
 	private function confirm(Vector3 $position) : void{
 		$this->latency->getTransactions()->recordActor($this->id, $position);
-		$this->latency->probe($this->connection, $this->now - 2_000_000_000);
+		$this->latency->probe($this->connection->sendProbe(...), $this->now - 2_000_000_000);
 		self::assertTrue($this->latency->acknowledge(($this->connection->probeId ?? 0) * 1000, $this->now));
 		self::assertSame(2_000_000_000, $this->latency->getRttNs($this->now));
 	}
@@ -55,7 +57,7 @@ final class ReachCheckTest extends TestCase{
 		$this->input(10, $mode, $previous ?? $eyes, $this->now - 50_000_000);
 		$this->input(11, $mode, $eyes, $this->now);
 		$this->reach->recordAttack($this->id, $origin ?? $eyes, $this->now);
-		return $this->reach->check($this->player, $this->target, $this->latency, $this->now);
+		return $this->reach->check(new AltayPlayer($this->player), AltayPlayer::actor($this->target), $this->latency, $this->now);
 	}
 
 	/** @return iterable<string, array{int, bool, float, bool}> */
@@ -80,7 +82,7 @@ final class ReachCheckTest extends TestCase{
 		$this->confirm(new Vector3(0, 65.621, $wire["pos"]));
 		self::assertSame($expected, $this->attack($mode));
 		self::assertStringContainsString("1 measured, 0 uncertain", $this->reach->getReport());
-		self::assertFalse($this->reach->check($this->player, $this->target, $this->latency, $this->now));
+		self::assertFalse($this->reach->check(new AltayPlayer($this->player), AltayPlayer::actor($this->target), $this->latency, $this->now));
 	}
 
 	public function testRayAndTouchCanReachDifferentPoints() : void{
@@ -115,9 +117,9 @@ final class ReachCheckTest extends TestCase{
 		$queue->recordActor($this->id, new Vector3(0, 65.621, 3.25));
 		$queue->recordActor($this->id, $far);
 		self::assertFalse($this->attack());
-		$this->latency->probe($this->connection, $this->now);
+		$this->latency->probe($this->connection->sendProbe(...), $this->now);
 		$probe = $this->connection->probeId ?? 0;
-		$this->latency->probe($this->connection, $this->now + 500_000_000);
+		$this->latency->probe($this->connection->sendProbe(...), $this->now + 500_000_000);
 		self::assertFalse($this->attack());
 		$this->now += 2_000_000_000;
 		self::assertTrue($this->latency->acknowledge($probe * 1000, $this->now));
@@ -161,7 +163,7 @@ final class ReachCheckTest extends TestCase{
 			}
 			if($ms % 100 === 0){
 				$queue->recordActor($this->id, new Vector3(0, 65.621, $ms < 1000 ? $firstZ : 4.1));
-				$this->latency->probe($this->connection, $ms * 1_000_000);
+				$this->latency->probe($this->connection->sendProbe(...), $ms * 1_000_000);
 				$replies[$ms + $rttMs] = $this->connection->probeId ?? 0;
 			}
 		}
@@ -184,10 +186,10 @@ final class ReachCheckTest extends TestCase{
 	public function testSameRetreatUnderDifferentNetworkConditions(int $firstRtt, int $nextRtt, bool $flag) : void{
 		$queue = $this->latency->getTransactions();
 		$queue->recordActor($this->id, new Vector3(0, 65.621, 3.2));
-		$this->latency->probe($this->connection, 0);
+		$this->latency->probe($this->connection->sendProbe(...), 0);
 		self::assertTrue($this->latency->acknowledge($this->connection->probeId ?? 0, $firstRtt));
 		$queue->recordActor($this->id, new Vector3(0, 65.621, 4.1));
-		$this->latency->probe($this->connection, $firstRtt + 200_000_000);
+		$this->latency->probe($this->connection->sendProbe(...), $firstRtt + 200_000_000);
 		$this->now = $firstRtt + 200_000_000 + $nextRtt;
 		self::assertTrue($this->latency->acknowledge($this->connection->probeId ?? 0, $this->now));
 		$this->now += 350_000_000;
@@ -202,10 +204,10 @@ final class ReachCheckTest extends TestCase{
 		$queue = $this->latency->getTransactions();
 		$queue->recordActor($this->id, new Vector3(0, 65.621, 3.2));
 		$queue->recordActor($this->id, new Vector3(0, 65.621, 4.1));
-		$this->latency->probe($this->connection, 0);
+		$this->latency->probe($this->connection->sendProbe(...), 0);
 		self::assertTrue($this->latency->acknowledge($this->connection->probeId ?? 0, 40_000_000));
 		$queue->changes()->invalidateActor($this->id);
-		$this->latency->probe($this->connection, 100_000_000);
+		$this->latency->probe($this->connection->sendProbe(...), 100_000_000);
 		self::assertTrue($this->latency->acknowledge($this->connection->probeId ?? 0, 140_000_000));
 		$this->now = 540_000_000;
 		self::assertTrue($this->attack());
@@ -219,14 +221,14 @@ final class ReachCheckTest extends TestCase{
 			$this->input($tick, InputMode::MOUSE_KEYBOARD, $eye, $this->now);
 		}
 		$this->reach->recordAttack($this->id, $eye, $this->now);
-		self::assertFalse($this->reach->check($this->player, $this->target, $this->latency, $this->now));
+		self::assertFalse($this->reach->check(new AltayPlayer($this->player), AltayPlayer::actor($this->target), $this->latency, $this->now));
 		self::assertStringContainsString("1000 ms history", $this->reach->getReport());
 	}
 
 	public function testStaleReplyWithNewInputsIsUncertain() : void{
 		$this->now = 40_000_000;
 		$this->latency->getTransactions()->recordActor($this->id, new Vector3(0, 65.621, 5));
-		$this->latency->probe($this->connection, 0);
+		$this->latency->probe($this->connection->sendProbe(...), 0);
 		self::assertTrue($this->latency->acknowledge($this->connection->probeId ?? 0, $this->now));
 		$this->now += 1_100_000_000;
 		self::assertFalse($this->attack());
@@ -248,7 +250,7 @@ final class ReachCheckTest extends TestCase{
 		$queue = $this->latency->getTransactions();
 		$queue->changes()->gameMode = GameMode::CREATIVE;
 		self::assertFalse($this->attack());
-		$this->latency->probe($this->connection, $this->now);
+		$this->latency->probe($this->connection->sendProbe(...), $this->now);
 		$this->now += 2_000_000_000;
 		self::assertTrue($this->latency->acknowledge(($this->connection->probeId ?? 0) * 1000, $this->now));
 		$this->now += 800_000_000;
@@ -263,7 +265,7 @@ final class ReachCheckTest extends TestCase{
 		self::assertFalse($this->attack());
 		$this->reach->recordAttack($this->id, $this->player->getEyePos(), $this->now);
 		$this->reach->reset();
-		self::assertFalse($this->reach->check($this->player, $this->target, $this->latency, $this->now));
+		self::assertFalse($this->reach->check(new AltayPlayer($this->player), AltayPlayer::actor($this->target), $this->latency, $this->now));
 	}
 
 	public function testCreativeInteractionModeChangesAndDirectTouch() : void{
@@ -278,7 +280,7 @@ final class ReachCheckTest extends TestCase{
 					$this->input(++$tick, $mode, $eyes, $this->now, $interaction);
 					$this->reach->recordAttack($this->id, $eyes, $this->now);
 					self::assertSame($i === 1 && $interaction === InteractionMode::CROSSHAIR,
-						$this->reach->check($this->player, $this->target, $this->latency, $this->now));
+						$this->reach->check(new AltayPlayer($this->player), AltayPlayer::actor($this->target), $this->latency, $this->now));
 				}
 			}
 		}
@@ -287,7 +289,7 @@ final class ReachCheckTest extends TestCase{
 	public function testModeMismatchAndSpectatorAreUncertain() : void{
 		$this->latency->getTransactions()->changes()->gameMode = GameMode::SURVIVAL;
 		$this->confirm(new Vector3(0, 65.621, 8.0));
-		$this->latency->probe($this->connection, $this->now);
+		$this->latency->probe($this->connection->sendProbe(...), $this->now);
 		$this->now += 2_000_000_000;
 		self::assertTrue($this->latency->acknowledge(($this->connection->probeId ?? 0) * 1000, $this->now));
 		$this->player->creative = true;

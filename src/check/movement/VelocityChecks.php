@@ -9,14 +9,13 @@ use cairn\movement\velocity\VelocityMeasurement;
 use cairn\movement\velocity\VelocitySample;
 use cairn\network\LatencyTracker;
 use cairn\network\TransactionQueue;
-use pocketmine\data\bedrock\EffectIds;
-use pocketmine\entity\Attribute;
-use pocketmine\entity\EntitySizeInfo;
+use cairn\state\Attribute;
+use cairn\state\EffectIds;
+use cairn\state\Input;
+use cairn\state\PlayerView;
+use cairn\state\Position;
+use cairn\state\Size;
 use pocketmine\math\Vector3;
-use pocketmine\network\mcpe\protocol\PlayerAuthInputPacket;
-use pocketmine\network\mcpe\protocol\types\PlayerAuthInputFlags;
-use pocketmine\player\Player;
-use pocketmine\world\Position;
 use function abs;
 use function array_key_first;
 use function count;
@@ -124,7 +123,7 @@ final class VelocityChecks{
 	}
 
 	/** @return array<string, string> */
-	public function recordInput(Player $player, PlayerAuthInputPacket $packet, LatencyTracker $latency, int $sequence, int $nowNs) : array{
+	public function recordInput(PlayerView $player, Input $packet, LatencyTracker $latency, int $sequence, int $nowNs) : array{
 		$oldest = array_key_first($this->pending);
 		if(($oldest !== null && $nowNs - $oldest >= LatencyTracker::TIMEOUT_NS) ||
 			!$player->isAlive() || $player->isCreative() || $player->isFlying() || $player->getAllowFlight() ||
@@ -157,10 +156,10 @@ final class VelocityChecks{
 		$this->lastSequence = $sequence;
 		$this->lastInputNs = $nowNs;
 		$this->previousReported = $this->reported;
-		$this->reported = $packet->getPosition();
+		$this->reported = $packet->position;
 		$this->grounded = $player->isOnGround();
-		$this->steering = $packet->getMoveVecX() !== 0.0 || $packet->getMoveVecZ() !== 0.0;
-		$this->jumping = $packet->getInputFlags()->get(PlayerAuthInputFlags::START_JUMPING);
+		$this->steering = $packet->steering;
+		$this->jumping = $packet->jumping;
 		if($this->motion === null || $sequence <= $this->ack + self::AFTER_ACK){
 			return [];
 		}
@@ -175,7 +174,7 @@ final class VelocityChecks{
 	}
 
 	/** @return array<string, string> */
-	private function measure(Player $player, Vector3 $motion, LatencyTracker $latency, int $nowNs) : array{
+	private function measure(PlayerView $player, Vector3 $motion, LatencyTracker $latency, int $nowNs) : array{
 		++$this->uncertain;
 		$queue = $latency->getTransactions();
 		$state = $queue->getConfirmed();
@@ -235,7 +234,7 @@ final class VelocityChecks{
 	}
 
 	/** @param list<float> $travel */
-	private function findHorizontalStop(int $index, array $travel, float $error, EntitySizeInfo $size, TransactionQueue $queue, int $nowNs) : ?int{
+	private function findHorizontalStop(int $index, array $travel, float $error, Size $size, TransactionQueue $queue, int $nowNs) : ?int{
 		$previous = $this->samples[$index];
 		if($previous->jumping || $previous->delta->y < 0.1 || $error > 0.005){
 			return null;

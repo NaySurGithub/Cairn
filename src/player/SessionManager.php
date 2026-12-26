@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace cairn\player;
 
 use cairn\network\LatencyTracker;
+use cairn\platform\altay\AltayPlayer;
 use cairn\plugin\CairnConfig;
 use pocketmine\player\Player;
 use function hrtime;
@@ -22,7 +23,7 @@ final class SessionManager{
 		//spread the second probe over two ticks when players join together
 		$this->stagger = !$this->stagger;
 		return $this->sessions[$player] = new PlayerSession(
-			$this->config, $player->getPosition(), hrtime(true), $player->isOnGround(), $player->getId(), new LatencyTracker($this->stagger)
+			$this->config, AltayPlayer::position($player->getPosition()), hrtime(true), $player->isOnGround(), $player->getId(), new LatencyTracker($this->stagger)
 		);
 	}
 

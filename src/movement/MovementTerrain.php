@@ -5,17 +5,9 @@ declare(strict_types=1);
 namespace cairn\movement;
 
 use cairn\network\TransactionQueue;
-use pocketmine\block\Air;
-use pocketmine\block\Bed;
-use pocketmine\block\Cobweb;
-use pocketmine\block\Liquid;
-use pocketmine\block\Slime;
-use pocketmine\block\SoulSand;
-use pocketmine\block\SweetBerryBush;
-use pocketmine\block\UnknownBlock;
-use pocketmine\entity\EntitySizeInfo;
+use cairn\state\Position;
+use cairn\state\Size;
 use pocketmine\math\AxisAlignedBB;
-use pocketmine\world\Position;
 use function floor;
 
 final class MovementTerrain{
@@ -25,16 +17,9 @@ final class MovementTerrain{
 	public const BOUNCE = 3;
 	public const UNKNOWN = 4;
 
-	//NOTE: these blocks aren't available on all supported builds
-	private const EXTRA_BLOCKS = [
-		"pocketmine\\block\\BubbleColumn" => self::BOUNCE,
-		"pocketmine\\block\\HoneyBlock" => self::CLIMBABLE,
-		"pocketmine\\block\\PowderSnow" => self::CLIMBABLE
-	];
-
 	private function __construct(){}
 
-	public static function inspect(Position $feet, EntitySizeInfo $size, bool $checkCeiling = false) : int{
+	public static function inspect(Position $feet, Size $size, bool $checkCeiling = false) : int{
 		$world = $feet->getWorld();
 		$radius = $size->getWidth() * 0.5;
 		if($radius > 1.0 || $size->getHeight() > 4.0){
@@ -55,24 +40,15 @@ final class MovementTerrain{
 				}
 				for($y = $minY; $y <= $maxY; ++$y){
 					$block = $world->getBlockAt($x, $y, $z);
-					if($block::class === Air::class){
-						continue;
-					}
-					$extra = self::EXTRA_BLOCKS[$block::class] ?? self::NORMAL;
-					if($block instanceof UnknownBlock){
+					if($block === null){
 						return self::UNKNOWN;
 					}
-					if($block instanceof Slime || $block instanceof Bed || $block instanceof Liquid || $extra === self::BOUNCE){
+					if($block->terrain === self::BOUNCE){
 						return self::BOUNCE;
 					}
-					if($checkCeiling && $y >= $head - 0.01 && $block->isSolid() && $result === self::NORMAL){
+					$result = max($result, $block->terrain);
+					if($checkCeiling && $y >= $head - 0.01 && $block->solid && $result === self::NORMAL){
 						//a low ceiling allows repeated sprint jumps
-						$result = self::SLIPPERY;
-					}
-					if($block->canClimb() || $block instanceof Cobweb || $block instanceof SweetBerryBush ||
-						$extra === self::CLIMBABLE){
-						$result = self::CLIMBABLE;
-					}elseif($result === self::NORMAL && ($block->getFrictionFactor() > 0.6 || $block instanceof SoulSand)){
 						$result = self::SLIPPERY;
 					}
 				}
@@ -81,7 +57,7 @@ final class MovementTerrain{
 		return $result;
 	}
 
-	public static function hasUnsettledFloor(Position $feet, EntitySizeInfo $size, TransactionQueue $queue, int $nowNs) : bool{
+	public static function hasUnsettledFloor(Position $feet, Size $size, TransactionQueue $queue, int $nowNs) : bool{
 		$radius = $size->getWidth() * 0.5;
 		$maxX = (int) floor($feet->x + $radius);
 		$maxZ = (int) floor($feet->z + $radius);
@@ -96,12 +72,12 @@ final class MovementTerrain{
 		return false;
 	}
 
-	public static function hasSupport(Position $feet, EntitySizeInfo $size) : bool{
+	public static function hasSupport(Position $feet, Size $size) : bool{
 		$radius = $size->getWidth() * 0.5 + 0.01;
 		$box = new AxisAlignedBB(
 			$feet->x - $radius, $feet->y - 0.2, $feet->z - $radius,
 			$feet->x + $radius, $feet->y + 0.05, $feet->z + $radius
 		);
-		return $feet->getWorld()->getCollisionBlocks($box, true) !== [];
+		return $feet->getWorld()->hasSupport($box) !== false;
 	}
 }

@@ -18,8 +18,8 @@ use cairn\movement\velocity\VelocityTracker;
 use cairn\network\LatencyTracker;
 use cairn\network\TransactionQueue;
 use cairn\plugin\CairnConfig;
+use cairn\state\Position;
 use pocketmine\math\Vector3;
-use pocketmine\world\Position;
 
 final class PlayerSession{
 	private const ACTOR_RADIUS = 24.0;
@@ -55,6 +55,7 @@ final class PlayerSession{
 	private bool $loading = false;
 
 	private Position $position;
+	private ?int $uniqueId = null;
 	private ?Position $lastGrounded = null;
 	/** @var array<string, ViolationTracker> */
 	private array $violations = [];
@@ -70,6 +71,14 @@ final class PlayerSession{
 		$this->transactions = $this->latency->getTransactions();
 		$this->reconfigure($config);
 		$this->reset($position, $nowNs, $grounded);
+	}
+
+	public function setUniqueId(int $id) : void{
+		$this->uniqueId = $id;
+	}
+
+	public function getUniqueId() : int{
+		return $this->uniqueId ?? $this->actorId;
 	}
 
 	public function setLoading(bool $loading) : void{

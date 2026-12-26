@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace cairn\combat;
 
 use cairn\network\TransactionQueue;
-use pocketmine\entity\Living;
+use cairn\state\Actor;
 use pocketmine\math\AxisAlignedBB;
 use pocketmine\math\Vector3;
 
@@ -13,10 +13,10 @@ use pocketmine\math\Vector3;
 final class TargetBox{
 	private function __construct(){}
 
-	public static function relative(Living $target, Vector3 $point, Vector3 $eyes, Vector3 $previous, Vector3 $input, float $margin) : AxisAlignedBB{
+	public static function relative(Actor $target, Vector3 $point, Vector3 $eyes, Vector3 $previous, Vector3 $input, float $margin) : AxisAlignedBB{
 		$box = new AxisAlignedBB($point->x, $point->y, $point->z, $point->x, $point->y, $point->z);
-		$size = $target->getSize();
-		$offset = $target->getOffsetPosition(new Vector3(0, 0, 0))->y;
+		$size = $target->size;
+		$offset = $target->networkOffset;
 		$padding = $margin + max(abs($eyes->x), abs($eyes->y), abs($eyes->z)) / 4_194_304.0;
 		$radius = $size->getWidth() * 0.5 + $padding;
 		$box->expand($radius, $padding, $radius);

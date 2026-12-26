@@ -7,6 +7,8 @@ namespace cairn\tests\check\combat;
 use cairn\check\combat\HitboxCheck;
 use cairn\combat\AttackFrame;
 use cairn\network\LatencyTracker;
+use cairn\platform\altay\AltayPlayer;
+use cairn\platform\bedrock\InputPacket;
 use cairn\tests\fixture\SimulatedConnection;
 use cairn\tests\fixture\SimulatedInput;
 use cairn\tests\fixture\SimulatedPlayer;
@@ -39,7 +41,7 @@ final class HitboxCheckTest extends TestCase{
 
 	private function confirm(float $x, float $y = 65.621, float $z = 2.5) : void{
 		$this->latency->getTransactions()->recordActor($this->target->getId(), new Vector3($x, $y, $z));
-		$this->latency->probe($this->connection, $this->now - 2_000_000_000);
+		$this->latency->probe($this->connection->sendProbe(...), $this->now - 2_000_000_000);
 		self::assertTrue($this->latency->acknowledge($this->connection->probeId ?? 0, $this->now));
 	}
 
@@ -47,11 +49,11 @@ final class HitboxCheckTest extends TestCase{
 		$this->now += 50_000_000;
 		++$this->tick;
 		$packet = new SimulatedInput($this->tick, $this->mode, $yaw, $pitch, $eyes ?? $this->player->getEyePos(), interactionRotation: $this->tap, interaction: $this->interaction);
-		return $this->check->recordInput(AttackFrame::fromPacket($this->tick, $packet, $this->now)?->forHitbox($packet));
+		return $this->check->recordInput(AttackFrame::fromInput($this->tick, InputPacket::read($packet), $this->now)?->forHitbox(InputPacket::read($packet)));
 	}
 
 	private function attack() : bool{
-		return $this->check->recordAttack($this->player, $this->target, $this->latency, $this->now);
+		return $this->check->recordAttack(new AltayPlayer($this->player), AltayPlayer::actor($this->target), $this->latency, $this->now);
 	}
 
 	/** @return iterable<string, array{int, float, bool}> */
@@ -151,7 +153,7 @@ final class HitboxCheckTest extends TestCase{
 		$this->confirm(0.8);
 		$this->input();
 		self::assertTrue($this->attack());
-		$this->check->recordAttack($this->player, new SimulatedPlayer("Other"), $this->latency, $this->now);
+		$this->check->recordAttack(new AltayPlayer($this->player), AltayPlayer::actor(new SimulatedPlayer("Other")), $this->latency, $this->now);
 		self::assertFalse($this->input());
 		self::assertTrue($this->attack());
 		++$this->tick;

@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace cairn\movement;
 
-use pocketmine\world\Position;
+use cairn\state\Position;
 
 final class PositionHistory{
 	private const CAPACITY = 64;

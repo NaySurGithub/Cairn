@@ -10,6 +10,7 @@ use cairn\check\movement\MovementChecks;
 use cairn\check\movement\SpeedCheck;
 use cairn\network\LatencyTracker;
 use cairn\network\TransactionTask;
+use cairn\platform\altay\AltayPlayer;
 use cairn\player\PlayerSession;
 use cairn\player\SessionManager;
 use cairn\player\ViolationHandler;
@@ -107,8 +108,8 @@ final class MovementSetbackTest extends TestCase{
 		$this->player->feet->x += $dx;
 		$this->player->feet->y += $dy;
 		$this->player->grounded = $ground;
-		$this->session->recordMovement($from, $this->player->getPosition(), $now, $ground);
-		$check = $this->movement->recordInput($this->player, $this->latency, $tick, $now);
+		$this->session->recordMovement(AltayPlayer::position($from), AltayPlayer::position($this->player->getPosition()), $now, $ground);
+		$check = $this->movement->recordInput(new AltayPlayer($this->player), $this->latency, $tick, $now);
 		if($check === null){
 			return false;
 		}
@@ -139,7 +140,7 @@ final class MovementSetbackTest extends TestCase{
 			SetActorMotionPacket::create($this->player->getId(), new Vector3(0.7, $velocity, 0), 0)
 		]));
 		$this->start = hrtime(true);
-		$this->latency->probe($this->connection, $this->start);
+		$this->latency->probe($this->connection->sendProbe(...), $this->start);
 		$dy = $velocity;
 		for($tick = 2; $tick <= 90; ++$tick){
 			if($tick === $delay + 1){
@@ -157,7 +158,7 @@ final class MovementSetbackTest extends TestCase{
 	}
 
 	public function testSpeedUsesTheLastCleanGroundAndWaitsForTheCoveringAck() : void{
-		$this->latency->probe($this->connection, $this->start);
+		$this->latency->probe($this->connection->sendProbe(...), $this->start);
 		$before = $this->connection->probeId ?? 0;
 		self::assertFalse($this->step(0, 0, 0, true));
 		self::assertFalse($this->step(1, 0.25, 0, true));
@@ -167,7 +168,7 @@ final class MovementSetbackTest extends TestCase{
 		self::assertSame([SpeedCheck::NAME => 1], $this->session->getLevels($this->start + 400_000_000));
 		self::assertTrue($this->step(9, 0.7, 0, true));
 		self::assertEquals(0.25, $this->player->destination?->x);
-		$this->latency->probe($this->connection, $this->start + 500_000_000);
+		$this->latency->probe($this->connection->sendProbe(...), $this->start + 500_000_000);
 		$after = $this->connection->probeId ?? 0;
 		for($tick = 10; $tick < 50; ++$tick){
 			if($tick === 40){
@@ -222,7 +223,7 @@ final class MovementSetbackTest extends TestCase{
 
 	public function testMissingAckDoesNotStopCheckingAfterThePlayerReturns() : void{
 		$this->step(0, 0, 0, true);
-		self::assertTrue($this->movement->correct($this->player, $this->latency, FlyCheck::NAME, $this->start));
+		self::assertTrue($this->movement->correct(new AltayPlayer($this->player), $this->latency, FlyCheck::NAME, $this->start));
 		self::assertTrue($this->movement->getSetback()->acceptsPosition(new Vector3(0, 65.62, 0)));
 		for($tick = 1; $tick <= 13; ++$tick){
 			self::assertFalse($this->step($tick, 0.7, 0, true));
@@ -233,12 +234,12 @@ final class MovementSetbackTest extends TestCase{
 
 	public function testLostAckTimesOutWithoutAnAutomaticRetry() : void{
 		self::assertFalse($this->step(0, 0, 0, true));
-		self::assertTrue($this->movement->correct($this->player, $this->latency, FlyCheck::NAME, $this->start));
+		self::assertTrue($this->movement->correct(new AltayPlayer($this->player), $this->latency, FlyCheck::NAME, $this->start));
 		$end = $this->start + LatencyTracker::TIMEOUT_NS;
 		$setback = $this->movement->getSetback();
 		self::assertTrue($setback->isPending($this->latency, $end - 1));
 		self::assertFalse($setback->isPending($this->latency, $end));
-		self::assertFalse($this->movement->correct($this->player, $this->latency, FlyCheck::NAME, $end + 1));
+		self::assertFalse($this->movement->correct(new AltayPlayer($this->player), $this->latency, FlyCheck::NAME, $end + 1));
 		self::assertSame(1, $this->teleports);
 		self::assertStringContainsString("1 expired", $setback->getReport());
 	}
@@ -247,19 +248,19 @@ final class MovementSetbackTest extends TestCase{
 		$this->step(0, 0, 0, true);
 		$now = $this->start;
 		$this->blocked = true;
-		self::assertFalse($this->movement->correct($this->player, $this->latency, FlyCheck::NAME, $now));
+		self::assertFalse($this->movement->correct(new AltayPlayer($this->player), $this->latency, FlyCheck::NAME, $now));
 		$this->blocked = false;
 		$this->support = false;
-		self::assertFalse($this->movement->correct($this->player, $this->latency, FlyCheck::NAME, $now += 1_000_000_000));
+		self::assertFalse($this->movement->correct(new AltayPlayer($this->player), $this->latency, FlyCheck::NAME, $now += 1_000_000_000));
 		$this->support = true;
 		$this->loaded = false;
-		self::assertFalse($this->movement->correct($this->player, $this->latency, FlyCheck::NAME, $now += 1_000_000_000));
+		self::assertFalse($this->movement->correct(new AltayPlayer($this->player), $this->latency, FlyCheck::NAME, $now += 1_000_000_000));
 		$this->loaded = true;
 		$this->block = $this->createStub(Water::class);
-		self::assertFalse($this->movement->correct($this->player, $this->latency, FlyCheck::NAME, $now += 1_000_000_000));
+		self::assertFalse($this->movement->correct(new AltayPlayer($this->player), $this->latency, FlyCheck::NAME, $now += 1_000_000_000));
 		$this->block = $this->createStub(Air::class);
 		$this->latency->getTransactions()->changes()->setBlock(0, 63, 0, 0, 0);
-		self::assertFalse($this->movement->correct($this->player, $this->latency, FlyCheck::NAME, $now + 1_000_000_000));
+		self::assertFalse($this->movement->correct(new AltayPlayer($this->player), $this->latency, FlyCheck::NAME, $now + 1_000_000_000));
 		self::assertSame(0, $this->teleports);
 	}
 
@@ -268,10 +269,10 @@ final class MovementSetbackTest extends TestCase{
 			$this->step($tick, 0.25, 0, true);
 		}
 		$this->latency->getTransactions()->changes()->setBlock(2, 63, 0, 0, 0);
-		self::assertTrue($this->movement->correct($this->player, $this->latency, FlyCheck::NAME, $this->start + 400_000_000));
+		self::assertTrue($this->movement->correct(new AltayPlayer($this->player), $this->latency, FlyCheck::NAME, $this->start + 400_000_000));
 		self::assertEquals(1.5, $this->player->destination?->x);
-		$this->session->reset($this->player->getPosition(), $this->start + 500_000_000, respawn: true);
-		self::assertFalse($this->movement->correct($this->player, $this->latency, FlyCheck::NAME, $this->start + 600_000_000));
+		$this->session->reset(AltayPlayer::position($this->player->getPosition()), $this->start + 500_000_000, respawn: true);
+		self::assertFalse($this->movement->correct(new AltayPlayer($this->player), $this->latency, FlyCheck::NAME, $this->start + 600_000_000));
 	}
 
 	private function input(int $tick, Vector3 $eyes) : bool{
@@ -310,7 +311,7 @@ final class MovementSetbackTest extends TestCase{
 		self::assertEquals(64, $this->player->destination?->y);
 		self::assertSame(8, $this->session->getIrregularInputs());
 		$now = hrtime(true);
-		$this->latency->probe($this->connection, $now + 200_000_000);
+		$this->latency->probe($this->connection->sendProbe(...), $now + 200_000_000);
 		self::assertTrue($this->latency->acknowledge($this->connection->probeId ?? 0, $now + 2_200_000_000));
 		for($i = 0; $i < 40; ++$i){
 			self::assertTrue($this->input(0, new Vector3(6, 65.62, 0)));
@@ -321,14 +322,14 @@ final class MovementSetbackTest extends TestCase{
 		$levels = $this->session->getLevels($now);
 		foreach([3, 6, 9, 19] as $seconds){
 			$time = $now + $seconds * 1_000_000_000;
-			$setback->resync($this->player, $this->connection, $this->latency, $time);
-			$setback->resync($this->player, $this->connection, $this->latency, $time + 1);
+			$setback->resync(new AltayPlayer($this->player, $this->connection), $this->latency, $time);
+			$setback->resync(new AltayPlayer($this->player, $this->connection), $this->latency, $time + 1);
 		}
 		self::assertCount(4, $this->connection->resets);
 		self::assertSame($levels, $this->session->getLevels($now + 19_000_000_000));
 		self::assertFalse($this->input(0, new Vector3(0, 65.62, 0)));
 		self::assertFalse($setback->awaitsPosition());
-		$setback->resync($this->player, $this->connection, $this->latency, $now + 23_000_000_000);
+		$setback->resync(new AltayPlayer($this->player, $this->connection), $this->latency, $now + 23_000_000_000);
 		self::assertCount(4, $this->connection->resets);
 		self::assertFalse($this->attack());
 		self::assertSame(1, $this->teleports);
@@ -338,8 +339,8 @@ final class MovementSetbackTest extends TestCase{
 		$now = hrtime(true);
 		$this->start = $now - 3_000_000_000;
 		$this->step(0, 0, 0, true);
-		self::assertTrue($this->movement->correct($this->player, $this->latency, FlyCheck::NAME, $this->start));
-		$this->latency->probe($this->connection, $this->start + 100_000_000);
+		self::assertTrue($this->movement->correct(new AltayPlayer($this->player), $this->latency, FlyCheck::NAME, $this->start));
+		$this->latency->probe($this->connection->sendProbe(...), $this->start + 100_000_000);
 		self::assertTrue($this->latency->acknowledge($this->connection->probeId ?? 0, $this->start + 200_000_000));
 		self::assertSame(0, $this->session->getTransactions()->getPendingCount());
 		$this->player->setFallDistance(3.0);
@@ -357,26 +358,26 @@ final class MovementSetbackTest extends TestCase{
 
 	public function testResendsAdaptToRttAndStopAtRespawn() : void{
 		$this->step(0, 0, 0, true);
-		self::assertTrue($this->movement->correct($this->player, $this->latency, FlyCheck::NAME, $this->start));
+		self::assertTrue($this->movement->correct(new AltayPlayer($this->player), $this->latency, FlyCheck::NAME, $this->start));
 		$setback = $this->movement->getSetback();
-		$this->latency->probe($this->connection, $this->start + 1);
+		$this->latency->probe($this->connection->sendProbe(...), $this->start + 1);
 		self::assertTrue($this->latency->acknowledge($this->connection->probeId ?? 0, $this->start + 50_000_001));
-		$setback->resync($this->player, $this->connection, $this->latency, $this->start + 499_999_999);
+		$setback->resync(new AltayPlayer($this->player, $this->connection), $this->latency, $this->start + 499_999_999);
 		self::assertCount(0, $this->connection->resets);
-		$setback->resync($this->player, $this->connection, $this->latency, $this->start + 500_000_000);
+		$setback->resync(new AltayPlayer($this->player, $this->connection), $this->latency, $this->start + 500_000_000);
 		self::assertCount(1, $this->connection->resets);
 		$this->transactions->onSend(new DataPacketSendEvent([$this->connection], [
 			MovePlayerPacket::create($this->player->getId(), $this->player->getEyePos(), 0, 0, 0,
 				MovePlayerPacket::MODE_RESET, true, 0, null, null, 0)
 		]));
-		$this->latency->probe($this->connection, $this->start + 600_000_000);
+		$this->latency->probe($this->connection->sendProbe(...), $this->start + 600_000_000);
 		self::assertTrue($this->latency->acknowledge($this->connection->probeId ?? 0, $this->start + 2_600_000_000));
-		$setback->resync($this->player, $this->connection, $this->latency, $this->start + 3_000_000_000);
+		$setback->resync(new AltayPlayer($this->player, $this->connection), $this->latency, $this->start + 3_000_000_000);
 		self::assertCount(1, $this->connection->resets);
-		$setback->resync($this->player, $this->connection, $this->latency, $this->start + 4_000_000_000);
+		$setback->resync(new AltayPlayer($this->player, $this->connection), $this->latency, $this->start + 4_000_000_000);
 		self::assertCount(2, $this->connection->resets);
-		$this->session->reset($this->player->getPosition(), $this->start + 5_000_000_000, respawn: true);
-		$setback->resync($this->player, $this->connection, $this->latency, $this->start + 15_000_000_000);
+		$this->session->reset(AltayPlayer::position($this->player->getPosition()), $this->start + 5_000_000_000, respawn: true);
+		$setback->resync(new AltayPlayer($this->player, $this->connection), $this->latency, $this->start + 15_000_000_000);
 		self::assertCount(2, $this->connection->resets);
 		self::assertFalse($setback->awaitsPosition());
 	}
@@ -399,7 +400,7 @@ final class MovementSetbackTest extends TestCase{
 	public function testCancelledTeleportDoesNotLockThePlayer() : void{
 		$this->step(0, 0, 0, true);
 		$this->player->onTeleport = static fn(Vector3 $to) => false;
-		self::assertFalse($this->movement->correct($this->player, $this->latency, FlyCheck::NAME, $this->start));
+		self::assertFalse($this->movement->correct(new AltayPlayer($this->player), $this->latency, FlyCheck::NAME, $this->start));
 		self::assertFalse($this->movement->getSetback()->awaitsPosition());
 		self::assertFalse($this->movement->getSetback()->isPending($this->latency, $this->start + 1));
 	}

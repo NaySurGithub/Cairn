@@ -7,6 +7,8 @@ use cairn\check\combat\HitboxCheck;
 use cairn\check\combat\KillAuraCheck;
 use cairn\combat\AttackFrame;
 use cairn\network\LatencyTracker;
+use cairn\platform\altay\AltayPlayer;
+use cairn\platform\bedrock\InputPacket;
 use cairn\tests\fixture\SimulatedConnection;
 use cairn\tests\fixture\SimulatedInput;
 use cairn\tests\fixture\SimulatedPlayer;
@@ -33,7 +35,7 @@ for($tick = 0; $tick < 1100; ++$tick){
 			$latency->acknowledge($replies[$tick][$index], $now);
 		}
 		$latency->getTransactions()->recordActor($target->getId(), $pos);
-		$latency->probe($connection, $now);
+		$latency->probe($connection->sendProbe(...), $now);
 		if($connection->probeId !== null){
 			$replies[$tick + 40][$index] = $connection->probeId;
 			$connection->probeId = null;
@@ -44,17 +46,17 @@ for($tick = 0; $tick < 1100; ++$tick){
 	$input = new SimulatedInput($tick, InputMode::MOUSE_KEYBOARD, testPosition: $eyes);
 	$start = hrtime(true);
 	foreach($clients as $index => [$player, , $target, $latency, $aura, $clicks, $hitbox]){
-		$frame = AttackFrame::fromPacket($tick, $input, $now);
+		$frame = AttackFrame::fromInput($tick, InputPacket::read($input), $now);
 		if($aura->recordInput($frame)){
 			throw new RuntimeException("Unexpected KillAura violation");
 		}
-		if($hitbox->recordInput($frame?->forHitbox($input))){
+		if($hitbox->recordInput($frame?->forHitbox(InputPacket::read($input)))){
 			throw new RuntimeException("Unexpected Hitbox violation");
 		}
 		$clicks->recordInput($tick, $input->getInputMode(), $now);
 		if($tick >= $index % 80 && ($tick + $index) % 2 === 0){
-			$aura->recordAttack($player, $target, $latency, $now);
-			$hitbox->recordAttack($player, $target, $latency, $now);
+			$aura->recordAttack(new AltayPlayer($player), AltayPlayer::actor($target), $latency, $now);
+			$hitbox->recordAttack(new AltayPlayer($player), AltayPlayer::actor($target), $latency, $now);
 			$flag = $clicks->recordAttack($target->getId(), $now);
 			if($tick >= 100){
 				++$attacks;

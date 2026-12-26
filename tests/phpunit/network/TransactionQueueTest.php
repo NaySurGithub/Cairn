@@ -21,7 +21,7 @@ final class TransactionQueueTest extends TestCase{
 
 	private function probe(int $nowNs) : int{
 		$count = $this->connection->probes;
-		$this->latency->probe($this->connection, $nowNs);
+		$this->latency->probe($this->connection->sendProbe(...), $nowNs);
 		self::assertSame($count + 1, $this->connection->probes);
 		return $this->connection->probeId ?? throw new \LogicException();
 	}

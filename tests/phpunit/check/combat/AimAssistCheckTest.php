@@ -6,6 +6,7 @@ namespace cairn\tests\check\combat;
 
 use cairn\check\combat\AimAssistCheck;
 use cairn\combat\RotationGcd;
+use cairn\platform\altay\AltayPlayer;
 use cairn\tests\fixture\SimulatedPlayer;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -64,7 +65,7 @@ final class AimAssistCheckTest extends TestCase{
 				$counts = 1 + $tick % 7;
 				$yaw += $tick < 40 ? 0.15 * $counts : ($assisted ? 0.37 + sin($tick * 0.51) * 0.19 : 0.093 * $counts);
 				$check->recordInput($tick, InputMode::MOUSE_KEYBOARD, $yaw, 0, $eye, $time);
-				if($tick >= 40 && $tick % 8 === 0 && $check->recordAttack($target, null, $time + 1)){
+				if($tick >= 40 && $tick % 8 === 0 && $check->recordAttack(AltayPlayer::actor($target), null, $time + 1)){
 					++$reports;
 				}
 			}
@@ -87,7 +88,7 @@ final class AimAssistCheckTest extends TestCase{
 					$yaw += $assisted ? 0.019 + 0.01 * sin($tick) : 0.093;
 				}
 				$check->recordInput($tick, InputMode::MOUSE_KEYBOARD, $yaw, 0, $eye, $time);
-				if($tick >= 30 && $tick % 5 === 0 && $check->recordAttack($target, null, $time)){
+				if($tick >= 30 && $tick % 5 === 0 && $check->recordAttack(AltayPlayer::actor($target), null, $time)){
 					++$reports;
 				}
 			}
@@ -105,7 +106,7 @@ final class AimAssistCheckTest extends TestCase{
 			$yaw += $tick >= 39 && ($tick % 10 === 9 || $tick % 10 === 0) ? 0.019 : 0.15 * (1 + $tick % 5);
 			$check->recordInput($tick, InputMode::MOUSE_KEYBOARD, $yaw, 0, $eye, $time);
 			if($tick >= 40 && $tick % 10 === 0){
-				self::assertSame($tick === 70, $check->recordAttack($target, null, $time));
+				self::assertSame($tick === 70, $check->recordAttack(AltayPlayer::actor($target), null, $time));
 			}
 		}
 	}
@@ -119,7 +120,7 @@ final class AimAssistCheckTest extends TestCase{
 			$time = $tick * 50_000_000;
 			$yaw += ($tick < 40 ? 0.15 : 0.093) * (1 + $tick % 7);
 			$check->recordInput($tick, InputMode::MOUSE_KEYBOARD, $yaw, 0, $eye, $time);
-			self::assertFalse($check->recordAttack($player, null, $time));
+			self::assertFalse($check->recordAttack(AltayPlayer::actor($player), null, $time));
 		}
 	}
 
@@ -133,7 +134,7 @@ final class AimAssistCheckTest extends TestCase{
 				$pos = new Vector3(0, 65.621, 2.5 + 0.12 * $tick);
 				$pitch = rad2deg(atan2(0.4, $tracking ? $pos->z : 2.5));
 				$check->recordInput($tick, InputMode::MOUSE_KEYBOARD, 0.0, $pitch, $eye, $time);
-				self::assertSame($tracking && $tick === 5, $check->recordAttack($player, $pos, $time));
+				self::assertSame($tracking && $tick === 5, $check->recordAttack(AltayPlayer::actor($player), $pos, $time));
 			}
 		}
 	}
@@ -163,8 +164,8 @@ final class AimAssistCheckTest extends TestCase{
 			$pitch += $scale * ($attack ? 0.225 : 0.15 * (1 + $tick % 4));
 			$check->recordInput($tick, $mode, $yaw, $pitch, $eye, $time);
 			if($attack){
-				self::assertSame($tick === 50, $check->recordAttack($player, null, $time + 1));
-				self::assertFalse($check->recordAttack($player, null, $time + 2));
+				self::assertSame($tick === 50, $check->recordAttack(AltayPlayer::actor($player), null, $time + 1));
+				self::assertFalse($check->recordAttack(AltayPlayer::actor($player), null, $time + 2));
 			}
 		}
 	}
@@ -189,7 +190,7 @@ final class AimAssistCheckTest extends TestCase{
 			$yaw = $raw["value"];
 			$check->recordInput($i, $mode, $yaw, 0.0, $eye, $time);
 			if($i % 7 === 0){
-				self::assertFalse($check->recordAttack($target, null, $time + 1));
+				self::assertFalse($check->recordAttack(AltayPlayer::actor($target), null, $time + 1));
 			}
 		}
 	}
@@ -204,7 +205,7 @@ final class AimAssistCheckTest extends TestCase{
 			$yaw = rad2deg(atan2(-$pos->x, $pos->z));
 			$time = $i * 50_000_000;
 			$check->recordInput($i, $mode, $yaw, 0, $eye, $time);
-			self::assertSame($i === 5, $check->recordAttack($player, $pos, $time + 1));
+			self::assertSame($i === 5, $check->recordAttack(AltayPlayer::actor($player), $pos, $time + 1));
 		}
 	}
 
@@ -216,7 +217,7 @@ final class AimAssistCheckTest extends TestCase{
 			$time = $tick * 50_000_000;
 			$eye = new Vector3($tick * 0.3, 65.621, 0);
 			$check->recordInput($tick, InputMode::MOUSE_KEYBOARD, rad2deg(atan2($eye->x, 3)), 0, $eye, $time);
-			self::assertSame($tick === 5, $check->recordAttack($target, $position, $time + 1));
+			self::assertSame($tick === 5, $check->recordAttack(AltayPlayer::actor($target), $position, $time + 1));
 		}
 	}
 
@@ -234,7 +235,7 @@ final class AimAssistCheckTest extends TestCase{
 					$check->recordInput(3 * $i, InputMode::GAME_PAD, $yaw + 5.0, $pitch, $eye, $time);
 					$check->recordInput(3 * $i + 1, InputMode::GAME_PAD, $yaw, $pitch, $eye, $time + 50_000_000);
 					$check->recordInput(3 * $i + 2, InputMode::GAME_PAD, $yaw, $pitch, $eye, $time + 100_000_000);
-					self::assertSame($i === 4 && $steady && $movement > 0, $check->recordAttack($player, $pos, $time + 100_000_001));
+					self::assertSame($i === 4 && $steady && $movement > 0, $check->recordAttack(AltayPlayer::actor($player), $pos, $time + 100_000_001));
 				}
 			}
 		}
@@ -248,9 +249,9 @@ final class AimAssistCheckTest extends TestCase{
 			$pos = new Vector3(($i % 6) * 0.3, 65.621, 3);
 			$time = $i * 250_000_000;
 			$check->recordInput($i, InputMode::GAME_PAD, rad2deg(atan2(-$pos->x, $pos->z)), 0, $eye, $time);
-			self::assertFalse($check->recordAttack($players[$i % 2], $pos, $time + 1));
+			self::assertFalse($check->recordAttack(AltayPlayer::actor($players[$i % 2]), $pos, $time + 1));
 		}
 		$check->recordInput(20, InputMode::TOUCHSCREEN, 10.0, 0.0, $eye, 5_000_000_000);
-		self::assertFalse($check->recordAttack($players[0], null, 5_200_000_000));
+		self::assertFalse($check->recordAttack(AltayPlayer::actor($players[0]), null, 5_200_000_000));
 	}
 }

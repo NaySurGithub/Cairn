@@ -6,6 +6,7 @@ namespace cairn\tests\plugin\listener;
 
 use cairn\check\movement\FlyCheck;
 use cairn\network\TransactionTask;
+use cairn\platform\altay\AltayPlayer;
 use cairn\player\SessionManager;
 use cairn\player\ViolationHandler;
 use cairn\plugin\CairnConfig;
@@ -114,7 +115,7 @@ final class CombatListenerTest extends TestCase{
 		$packets = new PacketListener($sessions, $violations, $profiler);
 		$now = hrtime(true);
 		$session->getTransactions()->recordActor($target->getId(), new Vector3(0, $pvp ? 65.621 : 64, -2.5));
-		$session->getLatency()->probe($connection, $now - 2_000_000_000);
+		$session->getLatency()->probe($connection->sendProbe(...), $now - 2_000_000_000);
 		if($acknowledge){
 			self::assertTrue($session->getLatency()->acknowledge($connection->probeId ?? 0, $now));
 		}
@@ -160,7 +161,7 @@ final class CombatListenerTest extends TestCase{
 			MoveActorAbsolutePacket::create($target->getId(), $pos, 0, 0, 0, 0)
 		]));
 		$now = hrtime(true);
-		$session->getLatency()->probe($connection, $now - 2_000_000_000);
+		$session->getLatency()->probe($connection->sendProbe(...), $now - 2_000_000_000);
 		if($acknowledge){
 			self::assertTrue($session->getLatency()->acknowledge($connection->probeId ?? 0, $now));
 		}
@@ -216,7 +217,7 @@ final class CombatListenerTest extends TestCase{
 		]));
 		$latency = $session->getLatency();
 		$now = hrtime(true);
-		$latency->probe($connection, $now - ($delayed ? 1_000_000_000 : 2_000_000_000));
+		$latency->probe($connection->sendProbe(...), $now - ($delayed ? 1_000_000_000 : 2_000_000_000));
 		if($acknowledge){
 			self::assertTrue($latency->acknowledge(($connection->probeId ?? 0) * 1000, $now - ($delayed ? 500_000_000 : 0)));
 		}
@@ -250,8 +251,8 @@ final class CombatListenerTest extends TestCase{
 		$target = $pvp ? new SimulatedPlayer("Victim") : $this->zombie();
 		$session = $sessions->add($player);
 		$movement = $session->getMovementChecks() ?? throw new \LogicException();
-		$movement->getSetback()->recordGround($player->getPosition());
-		self::assertTrue($movement->correct($player, $session->getLatency(), FlyCheck::NAME, hrtime(true)));
+		$movement->getSetback()->recordGround(AltayPlayer::position($player->getPosition()));
+		self::assertTrue($movement->correct(new AltayPlayer($player), $session->getLatency(), FlyCheck::NAME, hrtime(true)));
 		$combat = new CombatListener($sessions, new ViolationHandler($sessions, new \SimpleLogger()), new Profiler(false));
 		$hit = $this->attack($player, $target);
 		$combat->onAttack($hit);
@@ -292,7 +293,7 @@ final class CombatListenerTest extends TestCase{
 			$listener->onSend(new DataPacketSendEvent([$connection], [
 				MoveActorAbsolutePacket::create($target->getId(), $pos, 0, 0, 0, 0)
 			]));
-			$latency->probe($connection, $start + $i * 150_000_000);
+			$latency->probe($connection->sendProbe(...), $start + $i * 150_000_000);
 			if($acknowledge){
 				self::assertTrue($latency->acknowledge(($connection->probeId ?? 0) * 1000, hrtime(true)));
 			}
@@ -334,7 +335,7 @@ final class CombatListenerTest extends TestCase{
 			$listener->onSend(new DataPacketSendEvent([$connection], [
 				MoveActorAbsolutePacket::create($target->getId(), $pos, 0, 0, 0, 0)
 			]));
-			$latency->probe($connection, $start + $i * 150_000_000);
+			$latency->probe($connection->sendProbe(...), $start + $i * 150_000_000);
 			if($acknowledge){
 				self::assertTrue($latency->acknowledge(($connection->probeId ?? 0) * 1000, hrtime(true)));
 			}

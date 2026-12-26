@@ -120,7 +120,7 @@ final class TransactionListenerTest extends TestCase{
 		self::assertNotNull($otherSession->getTransactions()->getConfirmed()->getMotion());
 
 		$this->listener->onSend(new DataPacketSendEvent([$this->connection], [RemoveActorPacket::create(50001)]));
-		$latency->probe($this->connection, $now + 200_000_000);
+		$latency->probe($this->connection->sendProbe(...), $now + 200_000_000);
 		$removalId = $this->connection->probeId ?? throw new \LogicException();
 		self::assertNotNull($state->getActorPosition(50001));
 		self::assertTrue($latency->acknowledge($removalId, $now + 300_000_000));
@@ -133,7 +133,7 @@ final class TransactionListenerTest extends TestCase{
 			$player = $this->connection->getPlayer();
 			(new PlayerLoginEvent($player, ""))->call();
 			$packet = new StartGamePacket();
-			$packet->actorRuntimeId = $player->getId();
+			$packet->actorRuntimeId = $packet->actorUniqueId = $player->getId();
 			$packet->playerGamemode = 1;
 			(new DataPacketSendEvent([$this->connection], [$packet]))->call();
 			$plugin->getScheduler()->mainThreadHeartbeat(1);
@@ -156,10 +156,10 @@ final class TransactionListenerTest extends TestCase{
 		$this->listener->onSend(new DataPacketSendEvent([$this->connection], [
 			MobEffectPacket::add($id, false, 1, 2, true, -1, 0, false)
 		]));
-		$latency->probe($this->connection, 0);
+		$latency->probe($this->connection->sendProbe(...), 0);
 		$first = $this->connection->probeId ?? throw new \LogicException();
 		$this->listener->onSend(new DataPacketSendEvent([$this->connection], [MobEffectPacket::remove($id, 1, 1)]));
-		$latency->probe($this->connection, 100_000_000);
+		$latency->probe($this->connection->sendProbe(...), 100_000_000);
 		$second = $this->connection->probeId ?? throw new \LogicException();
 		$state = $latency->getTransactions()->getConfirmed();
 		self::assertTrue($latency->acknowledge($first, 2_000_000_000));

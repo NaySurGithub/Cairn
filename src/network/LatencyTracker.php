@@ -4,8 +4,6 @@ declare(strict_types=1);
 
 namespace cairn\network;
 
-use pocketmine\network\mcpe\NetworkSession;
-use pocketmine\network\mcpe\protocol\NetworkStackLatencyPacket;
 use function abs;
 use function array_key_first;
 use function intdiv;
@@ -42,7 +40,8 @@ final class LatencyTracker{
 		return $this->transactions;
 	}
 
-	public function probe(NetworkSession $connection, int $nowNs) : void{
+	/** @param \Closure(int) : bool $send */
+	public function probe(\Closure $send, int $nowNs) : void{
 		if($this->lastProbeNs !== null){
 			//allow half a tick of skew between the first input and the next scheduler heartbeat
 			$intervalNs = $this->transactions->hasChanges() ?
@@ -64,7 +63,7 @@ final class LatencyTracker{
 		//freeze before calling send handlers. nested sends belong to the next probe
 		$this->transactions->seal($nowNs);
 		$this->pending[$id] = $nowNs;
-		if(!$connection->sendDataPacket(NetworkStackLatencyPacket::request($id))){
+		if(!$send($id)){
 			unset($this->pending[$id]);
 		}
 	}

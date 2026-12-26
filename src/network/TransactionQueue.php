@@ -23,6 +23,8 @@ final class TransactionQueue{
 	private readonly AcknowledgedState $confirmed;
 	/** @var array<int, Vector3> */
 	private array $sentActors = [];
+	/** @var array<int, int> */
+	private array $actorIds = [];
 	private int $expired = 0;
 
 	private ?AxisAlignedBB $pendingBounds = null;
@@ -75,6 +77,21 @@ final class TransactionQueue{
 
 	public function getSentActor(int $id) : ?Vector3{
 		return $this->sentActors[$id] ?? null;
+	}
+
+	public function registerActor(int $uniqueId, int $runtimeId) : void{
+		if(count($this->actorIds) >= 128 && !isset($this->actorIds[$uniqueId])){
+			unset($this->actorIds[array_key_first($this->actorIds)]);
+		}
+		$this->actorIds[$uniqueId] = $runtimeId;
+	}
+
+	public function removeActor(int $uniqueId, bool $sameActorIds) : void{
+		$id = $this->actorIds[$uniqueId] ?? ($sameActorIds ? $uniqueId : null);
+		if($id !== null){
+			unset($this->actorIds[$uniqueId]);
+			$this->recordActor($id, null);
+		}
 	}
 
 	/** Returns whether this started a new batch. */
@@ -195,7 +212,7 @@ final class TransactionQueue{
 	}
 
 	public function reset(bool $full) : void{
-		$this->sentActors = $this->recent = [];
+		$this->sentActors = $this->recent = $this->actorIds = [];
 		$this->pendingBounds = null;
 		if($full){
 			$this->pending = [];

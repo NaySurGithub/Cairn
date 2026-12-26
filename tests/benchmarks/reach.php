@@ -5,6 +5,8 @@ declare(strict_types=1);
 use cairn\check\combat\ReachCheck;
 use cairn\combat\AttackFrame;
 use cairn\network\LatencyTracker;
+use cairn\platform\altay\AltayPlayer;
+use cairn\platform\bedrock\InputPacket;
 use cairn\tests\fixture\SimulatedConnection;
 use cairn\tests\fixture\SimulatedInput;
 use cairn\tests\fixture\SimulatedPlayer;
@@ -31,7 +33,7 @@ for($tick = 0; $tick < 1100; ++$tick){
 			$latency->acknowledge($replies[$tick][$index], $now);
 		}
 		$latency->getTransactions()->recordActor($target->getId(), $pos);
-		$latency->probe($connection, $now);
+		$latency->probe($connection->sendProbe(...), $now);
 		if($connection->probeId !== null){
 			$replies[$tick + 40][$index] = $connection->probeId;
 			$connection->probeId = null;
@@ -42,10 +44,10 @@ for($tick = 0; $tick < 1100; ++$tick){
 	$packet = new SimulatedInput($tick, InputMode::MOUSE_KEYBOARD, testPosition: $eyes);
 	$start = hrtime(true);
 	foreach($clients as $index => [$player, , $target, $latency, $reach]){
-		$reach->recordInput(AttackFrame::fromPacket($tick, $packet, $now));
+		$reach->recordInput(AttackFrame::fromInput($tick, InputPacket::read($packet), $now));
 		if(($tick + $index) % 2 === 0){
 			$reach->recordAttack($target->getId(), $eyes, $now);
-			$failed = $reach->check($player, $target, $latency, $now);
+			$failed = $reach->check(new AltayPlayer($player), AltayPlayer::actor($target), $latency, $now);
 			if($tick >= 100){
 				if(!$failed){
 					throw new RuntimeException("Expected an out-of-range hit");

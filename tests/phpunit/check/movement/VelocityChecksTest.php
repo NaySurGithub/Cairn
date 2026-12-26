@@ -8,6 +8,8 @@ use cairn\check\movement\VelocityAxisCheck;
 use cairn\check\movement\VelocityChecks;
 use cairn\network\LatencyTracker;
 use cairn\network\TransactionTask;
+use cairn\platform\altay\AltayPlayer;
+use cairn\platform\bedrock\InputPacket;
 use cairn\player\SessionManager;
 use cairn\player\ViolationHandler;
 use cairn\plugin\CairnConfig;
@@ -70,7 +72,7 @@ final class VelocityChecksTest extends TestCase{
 		}
 		$this->checks->sent($motion, $this->sequence, $this->now);
 		$this->latency->getTransactions()->changes()->motion = $motion;
-		$this->latency->probe($this->connection, $this->now + 1);
+		$this->latency->probe($this->connection->sendProbe(...), $this->now + 1);
 		return $this->connection->probeId ?? throw new \LogicException();
 	}
 
@@ -83,7 +85,7 @@ final class VelocityChecksTest extends TestCase{
 	private function move(float $dx, float $dy, bool $steer = false, bool $jump = false, float $dz = 0.0) : array{
 		$feet = $this->player->feet->add($dx, $dy, $dz)->round(4);
 		$input = new SimulatedInput(++$this->sequence, testPosition: $this->player->getOffsetPosition($feet), moveX: $steer ? 1.0 : 0.0, jump: $jump);
-		$result = $this->checks->recordInput($this->player, $input, $this->latency, $this->sequence, $this->now);
+		$result = $this->checks->recordInput(new AltayPlayer($this->player), InputPacket::read($input), $this->latency, $this->sequence, $this->now);
 		$this->player->feet = $feet;
 		$this->player->grounded = $dy === 0.0;
 		return $result;
@@ -212,7 +214,7 @@ final class VelocityChecksTest extends TestCase{
 					}
 					$pos = new Vector3(self::float32($x), self::float32($y), 8);
 					$input = new SimulatedInput(++$this->sequence, testPosition: $pos);
-					$flags += $this->checks->recordInput($this->player, $input, $this->latency, $this->sequence, $this->now);
+					$flags += $this->checks->recordInput(new AltayPlayer($this->player), InputPacket::read($input), $this->latency, $this->sequence, $this->now);
 					$this->player->feet = $pos->subtract(0, 1.62, 0)->round(4);
 					$this->player->grounded = $tick < 40;
 				}

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace cairn\tests\network;
 
 use cairn\network\LatencyTracker;
+use cairn\platform\altay\AltayPlayer;
 use cairn\player\SessionManager;
 use cairn\plugin\CairnConfig;
 use cairn\tests\fixture\Environment;
@@ -27,7 +28,7 @@ final class LatencyTrackerTest extends TestCase{
 	}
 
 	private function send(LatencyTracker $latency, int $nowNs) : int{
-		$latency->probe($this->connection, $nowNs);
+		$latency->probe($this->connection->sendProbe(...), $nowNs);
 		return $this->connection->probeId ?? throw new \LogicException();
 	}
 
@@ -58,15 +59,15 @@ final class LatencyTrackerTest extends TestCase{
 		$second = new SimulatedConnection(new SimulatedPlayer("Second"));
 		$a = $manager->add($this->connection->getPlayer())->getLatency();
 		$b = $manager->add($second->getPlayer())->getLatency();
-		$a->probe($this->connection, 0);
-		$b->probe($second, 0);
+		$a->probe($this->connection->sendProbe(...), 0);
+		$b->probe($second->sendProbe(...), 0);
 		$a->getTransactions()->changes()->gameMode = 0;
 		$b->getTransactions()->changes()->gameMode = 1;
 		for($tick = 1; $tick <= 8; ++$tick){
 			$now = $tick * 50_000_000 - 2_000_000;
 			foreach([$now, $now + 2_000_000] as $time){
-				$a->probe($this->connection, $time);
-				$b->probe($second, $time);
+				$a->probe($this->connection->sendProbe(...), $time);
+				$b->probe($second->sendProbe(...), $time);
 			}
 			self::assertSame(2 + $tick, $this->connection->probes + $second->probes);
 			$a->getTransactions()->changes()->gameMode = 0;
@@ -85,7 +86,7 @@ final class LatencyTrackerTest extends TestCase{
 	public function testOutOfOrderExpiredAndFailedProbes() : void{
 		$latency = new LatencyTracker();
 		$first = $this->send($latency, 0);
-		$latency->probe($this->connection, 499_999_999);
+		$latency->probe($this->connection->sendProbe(...), 499_999_999);
 		self::assertSame(1, $this->connection->probes);
 		$second = $this->send($latency, 500_000_000);
 		self::assertTrue($latency->acknowledge($second, 600_000_000));
@@ -125,7 +126,7 @@ final class LatencyTrackerTest extends TestCase{
 					self::assertTrue($latency->acknowledge($pending[$i] * 1000, $nowNs));
 				}
 				if($i % 80 === 0){
-					$session->reset($player->getPosition(), $nowNs);
+					$session->reset(AltayPlayer::position($player->getPosition()), $nowNs);
 				}
 				if($session->recordInput(0, $nowNs)){
 					++$reports;
@@ -142,17 +143,17 @@ final class LatencyTrackerTest extends TestCase{
 		$session = $manager->add($player);
 		$latency = $session->getLatency();
 		$position = $player->getPosition();
-		$session->reset($position, 0);
+		$session->reset(AltayPlayer::position($position), 0);
 		$id = $this->send($latency, 1);
 		for($tick = 1; $tick <= 40; ++$tick){
 			$next = new Position($tick, 64, 0, null);
-			$session->recordMovement($position, $next, $tick * 50_000_000, true);
+			$session->recordMovement(AltayPlayer::position($position), AltayPlayer::position($next), $tick * 50_000_000, true);
 			$position = $next;
 		}
 		self::assertTrue($latency->acknowledge($id * 1000, 2_000_000_001));
 		self::assertEquals(0, $session->getPositionAtLastAcknowledgedProbe(2_000_000_001)?->x);
 		$nextId = $this->send($latency, 2_100_000_000);
-		$session->reset($position, 2_200_000_000);
+		$session->reset(AltayPlayer::position($position), 2_200_000_000);
 		self::assertTrue($latency->acknowledge($nextId * 1000, 2_300_000_000));
 		self::assertNull($session->getPositionAtLastAcknowledgedProbe(2_300_000_000));
 	}

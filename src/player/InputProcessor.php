@@ -1,0 +1,119 @@
+<?php
+
+declare(strict_types=1);
+
+namespace cairn\player;
+
+use cairn\check\combat\AimAssistCheck;
+use cairn\check\combat\HitboxCheck;
+use cairn\check\combat\KillAuraCheck;
+use cairn\check\movement\AirJumpCheck;
+use cairn\check\movement\FlyCheck;
+use cairn\check\movement\SpeedCheck;
+use cairn\check\movement\VelocityAxisCheck;
+use cairn\check\network\InputRateCheck;
+use cairn\combat\AttackFrame;
+use cairn\plugin\CairnConfig;
+use cairn\state\Input;
+use cairn\state\PlayerView;
+use cairn\utils\Profiler;
+use function hrtime;
+
+final class InputProcessor{
+	public function __construct(private ViolationPolicy $violations, private Profiler $profiler){}
+
+	public function input(PlayerView $player, PlayerSession $session, Input $input, CairnConfig $config, int $nowNs, bool $movementKnown = true, bool $velocityKnown = true, bool $combat = true, bool $cancelMovement = true, bool $usingItemKnown = true) : bool{
+		$latency = $session->getLatency();
+		$cancel = false;
+		$failed = $session->recordInput($input->tick, $nowNs);
+		$sequence = $session->getInputSequence();
+		$movement = $session->getMovementChecks();
+		if($movement !== null && !$movement->getSetback()->acceptsPosition($input->position)){
+			$session->resetCombat();
+			return true;
+		}
+		if($this->profiler->isEnabled()){
+			$this->profiler->record(InputRateCheck::NAME, hrtime(true) - $nowNs);
+		}
+		if($failed && $this->violations->handle($player, $session, InputRateCheck::NAME, $config->inputRate, $nowNs)){
+			$cancel = true;
+		}elseif($session->shouldCancelInput($nowNs)){
+			$cancel = true;
+		}
+
+		if($movement !== null && $movementKnown){
+			if($cancel){
+				$movement->discardInput();
+			}else{
+				$startNs = $this->profiler->isEnabled() ? hrtime(true) : null;
+				$check = $movement->recordInput($player, $latency, $sequence, $nowNs);
+				if($check !== null){
+					$rules = match($check){
+						SpeedCheck::NAME => $config->speed,
+						AirJumpCheck::NAME => $config->airJump,
+						FlyCheck::NAME => $config->fly
+					};
+					if($this->violations->handle($player, $session, $check, $rules, $nowNs, $movement->getMeasurement($check)) && $cancelMovement){
+						$cancel = true;
+					}
+				}
+				if($startNs !== null){
+					$this->profiler->record("movement-checks", hrtime(true) - $startNs);
+				}
+			}
+		}
+
+		$velocity = $session->getVelocityChecks();
+		if($velocityKnown && $velocity !== null && $velocity->isTracking()){
+			if($cancel){
+				$velocity->discard();
+			}else{
+				$startNs = $this->profiler->isEnabled() ? hrtime(true) : null;
+				foreach($velocity->recordInput($player, $input, $latency, $sequence, $nowNs) as $name => $detail){
+					$rules = $name === VelocityAxisCheck::HORIZONTAL ? $config->velocityA : $config->velocityB;
+					if($this->violations->handle($player, $session, $name, $rules, $nowNs, $detail) && $cancelMovement){
+						$cancel = true;
+					}
+				}
+				if($startNs !== null){
+					$this->profiler->record("velocity-checks", hrtime(true) - $startNs);
+				}
+			}
+		}
+
+		if(!$movementKnown){
+			$movement?->discardInput();
+		}
+
+		if($cancel || !$combat || $player->isRiding()){
+			$session->resetCombat();
+			return $cancel;
+		}
+		$session->getAutoClicker()?->recordInput($sequence, $input->mode, $nowNs);
+		$aura = $session->getKillAura();
+		$hitbox = $session->getHitbox();
+		$reach = $session->getReach();
+		$frame = $aura !== null || $hitbox !== null || $reach !== null ? AttackFrame::fromInput($sequence, $input, $nowNs) : null;
+		if($aura !== null && $aura->recordInput($frame)){
+			//the attack was on the previous frame. never cancel the movement confirming it
+			$this->violations->handle($player, $session, KillAuraCheck::NAME, $config->killAura, $nowNs, $aura->getMeasurement());
+		}
+		if($hitbox !== null && $hitbox->recordInput($frame?->forHitbox($input))){
+			$this->violations->handle($player, $session, HitboxCheck::NAME, $config->hitbox, $nowNs, $hitbox->getMeasurement());
+		}
+		$reach?->recordInput($frame);
+		$aim = $session->getAimAssist();
+		if($aim !== null){
+			if(!$usingItemKnown || $player->isUsingItem()){
+				$aim->reset();
+				return $cancel;
+			}
+			$startNs = $this->profiler->isEnabled() ? hrtime(true) : null;
+			$aim->recordInput($sequence, $input->mode, $input->yaw, $input->pitch, $input->position, $nowNs);
+			if($startNs !== null){
+				$this->profiler->record(AimAssistCheck::NAME, hrtime(true) - $startNs);
+			}
+		}
+		return $cancel;
+	}
+}

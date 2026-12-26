@@ -1,0 +1,144 @@
+<?php
+
+declare(strict_types=1);
+
+namespace cairn\platform\altay;
+
+use cairn\state\Actor;
+use cairn\state\PlayerView;
+use cairn\state\Position;
+use cairn\state\Size;
+use pocketmine\entity\Living;
+use pocketmine\math\Vector3;
+use pocketmine\network\mcpe\NetworkSession;
+use pocketmine\network\mcpe\protocol\MovePlayerPacket;
+use pocketmine\player\Player;
+use pocketmine\world\Position as ServerPosition;
+
+final readonly class AltayPlayer implements PlayerView{
+	public function __construct(private Player $player, private ?NetworkSession $connection = null){}
+
+	public static function actor(Living $target) : Actor{
+		$size = $target->getSize();
+		return new Actor($target->getId(), new Size($size->getHeight(), $size->getWidth()), $target->getOffsetPosition(Vector3::zero())->y);
+	}
+
+	public static function position(ServerPosition $position) : Position{
+		return Position::at($position, $position->isValid() ? AltayWorld::from($position->getWorld()) : null);
+	}
+
+	public function getPosition() : Position{
+		return self::position($this->player->getPosition());
+	}
+
+	public function getSize() : Size{
+		$size = $this->player->getSize();
+		return new Size($size->getHeight(), $size->getWidth());
+	}
+
+	public function teleport(Position $position) : bool{
+		$world = $position->world;
+		return $world instanceof AltayWorld && ($actual = $world->getWorld()) !== null &&
+			$this->player->teleport(ServerPosition::fromObject($position, $actual));
+	}
+
+	public function resyncMovement(Position $position) : void{
+		($this->connection ?? $this->player->getNetworkSession())->syncMovement($position, mode: MovePlayerPacket::MODE_RESET);
+	}
+
+	public function getId() : int{
+		return $this->player->getId();
+	}
+
+	public function getName() : string{
+		return $this->player->getName();
+	}
+
+	public function getOffsetPosition(Vector3 $position) : Vector3{
+		return $this->player->getOffsetPosition($position);
+	}
+
+	public function getEyePos() : Vector3{
+		return $this->player->getEyePos();
+	}
+
+	public function getDirectionVector() : Vector3{
+		return $this->player->getDirectionVector();
+	}
+
+	public function isAlive() : bool{
+		return $this->player->isAlive();
+	}
+
+	public function isConnected() : bool{
+		return $this->player->isConnected();
+	}
+
+	public function isCreative(bool $literal = false) : bool{
+		return $this->player->isCreative($literal);
+	}
+
+	public function isSpectator() : bool{
+		return $this->player->isSpectator();
+	}
+
+	public function isRiding() : bool{
+		return $this->player->isRiding();
+	}
+
+	public function isFlying() : bool{
+		return $this->player->isFlying();
+	}
+
+	public function isSleeping() : bool{
+		return $this->player->isSleeping();
+	}
+
+	public function isGliding() : bool{
+		return $this->player->isGliding();
+	}
+
+	public function isSwimming() : bool{
+		return $this->player->isSwimming();
+	}
+
+	public function isUsingItem() : bool{
+		return $this->player->isUsingItem();
+	}
+
+	public function isOnGround() : bool{
+		return $this->player->isOnGround();
+	}
+
+	public function hasBlockCollision() : bool{
+		return $this->player->hasBlockCollision();
+	}
+
+	public function hasGravity() : bool{
+		return $this->player->hasGravity();
+	}
+
+	public function getAllowFlight() : bool{
+		return $this->player->getAllowFlight();
+	}
+
+	public function getMovementSpeed() : float{
+		return $this->player->getMovementSpeed();
+	}
+
+	public function getJumpVelocity() : float{
+		return $this->player->getJumpVelocity();
+	}
+
+	public function getFallDistance() : float{
+		return $this->player->getFallDistance();
+	}
+
+	public function setFallDistance(float $distance) : void{
+		$this->player->setFallDistance($distance);
+	}
+
+	public function kick(string $reason) : bool{
+		return $this->player->kick($reason);
+	}
+}

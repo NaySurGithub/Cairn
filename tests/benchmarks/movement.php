@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use cairn\check\movement\MovementChecks;
 use cairn\network\LatencyTracker;
+use cairn\platform\altay\AltayPlayer;
 use cairn\tests\fixture\SimulatedConnection;
 use cairn\tests\fixture\SimulatedPlayer;
 use cairn\tests\fixture\SimulatedWorld;
@@ -27,7 +28,7 @@ for($tick = 0; $tick < 1100; ++$tick){
 		if(isset($replies[$tick][$index])){
 			$latency->acknowledge($replies[$tick][$index], $now);
 		}
-		$latency->probe($connection, $now);
+		$latency->probe($connection->sendProbe(...), $now);
 		if($connection->probeId !== null){
 			$replies[$tick + 40][$index] = $connection->probeId;
 			$connection->probeId = null;
@@ -40,7 +41,7 @@ for($tick = 0; $tick < 1100; ++$tick){
 	unset($replies[$tick]);
 	$start = hrtime(true);
 	foreach($clients as [$player, , $latency, $checks]){
-		if(($flag = $checks->recordInput($player, $latency, $tick, $now)) !== null){
+		if(($flag = $checks->recordInput(new AltayPlayer($player), $latency, $tick, $now)) !== null){
 			throw new RuntimeException("Unexpected $flag at tick $tick");
 		}
 	}

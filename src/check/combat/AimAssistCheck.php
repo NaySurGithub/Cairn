@@ -6,10 +6,10 @@ namespace cairn\check\combat;
 
 use cairn\combat\HorizontalTracking;
 use cairn\combat\RotationGcd;
+use cairn\state\Actor;
+use cairn\state\InputMode;
 use cairn\utils\Angle;
-use pocketmine\entity\Living;
 use pocketmine\math\Vector3;
-use pocketmine\network\mcpe\protocol\types\InputMode;
 use function abs;
 use function atan2;
 use function deg2rad;
@@ -152,7 +152,7 @@ final class AimAssistCheck{
 		$this->z = $position->z;
 	}
 
-	public function recordAttack(Living $target, ?Vector3 $position, int $nowNs) : bool{
+	public function recordAttack(Actor $target, ?Vector3 $position, int $nowNs) : bool{
 		if($this->mode === null || $this->attackTick === $this->tick || $nowNs - $this->inputNs > self::MAX_INPUT_AGE_NS){
 			return false;
 		}
@@ -187,7 +187,7 @@ final class AimAssistCheck{
 			$dz = $position->z - $this->z;
 			$distanceSquared = $dx * $dx + $dz * $dz;
 			if($distanceSquared >= 0.25 && $distanceSquared <= 64.0){
-				$tracking = $this->horizontal->record($target->getId(), $target->getSize()->getWidth(), $dx, $dz, $this->yaw, $this->pitch, $this->tick);
+				$tracking = $this->horizontal->record($target->id, $target->size->getWidth(), $dx, $dz, $this->yaw, $this->pitch, $this->tick);
 				$this->checkTarget($target, $position, $dx, $dz, $distanceSquared);
 			}else{
 				$this->clearTarget();
@@ -209,7 +209,7 @@ final class AimAssistCheck{
 		return false;
 	}
 
-	private function checkTarget(Living $target, Vector3 $position, float $dx, float $dz, float $distanceSquared) : void{
+	private function checkTarget(Actor $target, Vector3 $position, float $dx, float $dz, float $distanceSquared) : void{
 		$yaw = rad2deg(atan2(-$dx, $dz));
 		$error = Angle::distance($this->yaw, $yaw);
 		if($error > 0.2){
@@ -218,13 +218,13 @@ final class AimAssistCheck{
 		}
 
 		//compare the height where the view ray crosses the target's vertical axis
-		$feet = $position->y - $target->getOffsetPosition(new Vector3(0, 0, 0))->y;
+		$feet = $position->y - $target->networkOffset;
 		$height = $this->y - tan(deg2rad($this->pitch)) * sqrt($distanceSquared) - $feet;
-		if($height < 0.0 || $height > $target->getSize()->getHeight()){
+		if($height < 0.0 || $height > $target->size->getHeight()){
 			$this->clearTarget();
 			return;
 		}
-		if($this->targetId !== $target->getId() || abs($this->targetHeight - $height) > 0.025){
+		if($this->targetId !== $target->id || abs($this->targetHeight - $height) > 0.025){
 			$this->clearTarget();
 		}elseif(($this->targetX - $dx) ** 2 + ($this->targetZ - $dz) ** 2 >= 0.01){
 			$lateral = Angle::distance($yaw, $this->targetYaw) >= 1.5;
@@ -237,7 +237,7 @@ final class AimAssistCheck{
 				$this->preciseStops = $this->stopped ? $this->preciseStops + 1 : 0;
 			}
 		}
-		$this->targetId = $target->getId();
+		$this->targetId = $target->id;
 		$this->targetX = $dx;
 		$this->targetZ = $dz;
 		$this->targetHeight = $height;

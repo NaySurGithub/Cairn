@@ -6,22 +6,11 @@ namespace cairn\movement;
 
 use cairn\network\LatencyTracker;
 use cairn\network\TransactionQueue;
-use pocketmine\block\BaseFire;
-use pocketmine\block\Cactus;
-use pocketmine\block\Campfire;
-use pocketmine\block\Liquid;
-use pocketmine\block\Magma;
-use pocketmine\block\NetherPortal;
-use pocketmine\block\SweetBerryBush;
-use pocketmine\block\UnknownBlock;
-use pocketmine\block\WitherRose;
-use pocketmine\entity\EntitySizeInfo;
+use cairn\state\PlayerView;
+use cairn\state\Position;
+use cairn\state\Size;
 use pocketmine\math\AxisAlignedBB;
 use pocketmine\math\Vector3;
-use pocketmine\network\mcpe\NetworkSession;
-use pocketmine\network\mcpe\protocol\MovePlayerPacket;
-use pocketmine\player\Player;
-use pocketmine\world\Position;
 use function abs;
 use function array_shift;
 use function count;
@@ -72,7 +61,7 @@ final class MovementSetback{
 		return $this->expected !== null;
 	}
 
-	public function resync(Player $player, NetworkSession $connection, LatencyTracker $latency, int $nowNs) : void{
+	public function resync(PlayerView $player, LatencyTracker $latency, int $nowNs) : void{
 		if($this->expected === null || $nowNs - $this->lastSyncNs < $latency->getResyncIntervalNs($nowNs)){
 			return;
 		}
@@ -85,7 +74,7 @@ final class MovementSetback{
 		$this->expected = $player->getOffsetPosition($feet);
 		$this->lastSyncNs = $nowNs;
 		++$this->resends;
-		$connection->syncMovement($feet, mode: MovePlayerPacket::MODE_RESET);
+		$player->resyncMovement($feet);
 	}
 
 	public function acceptsPosition(Vector3 $position) : bool{
@@ -117,7 +106,7 @@ final class MovementSetback{
 		return false;
 	}
 
-	public function apply(Player $player, LatencyTracker $latency, bool $useTakeoff, int $nowNs) : bool{
+	public function apply(PlayerView $player, LatencyTracker $latency, bool $useTakeoff, int $nowNs) : bool{
 		if($this->expected !== null || $this->isPending($latency, $nowNs) || $nowNs < $this->nextNs ||
 			!$player->isConnected() || !$player->isAlive() || $player->isCreative() || $player->isRiding() ||
 			$player->isFlying() || $player->isGliding() || $player->isSleeping() || !$player->hasBlockCollision()){
@@ -143,7 +132,7 @@ final class MovementSetback{
 		if(!$player->teleport(clone $position)){
 			return false;
 		}
-		if($player->getWorld() === $position->world && $player->getPosition()->distanceSquared($position) < 0.000001){
+		if($player->getPosition()->world === $position->world && $player->getPosition()->distanceSquared($position) < 0.000001){
 			$this->ground = $ground;
 			if($air){
 				$player->setFallDistance($fallDistance);
@@ -157,8 +146,8 @@ final class MovementSetback{
 		return true;
 	}
 
-	private static function destination(Player $player, Position $feet, EntitySizeInfo $size, TransactionQueue $queue, int $nowNs, bool $ground) : ?Position{
-		if(!$feet->isValid() || $feet->world !== $player->getWorld() || $size->getWidth() > 2.0 || $size->getHeight() > 4.0){
+	private static function destination(PlayerView $player, Position $feet, Size $size, TransactionQueue $queue, int $nowNs, bool $ground) : ?Position{
+		if(!$feet->isValid() || $feet->world !== $player->getPosition()->world || $size->getWidth() > 2.0 || $size->getHeight() > 4.0){
 			return null;
 		}
 		$world = $feet->getWorld();
@@ -180,9 +169,7 @@ final class MovementSetback{
 				}
 				for($y = (int) floor($feet->y - 0.05); $y <= $maxY; ++$y){
 					$block = $world->getBlockAt($x, $y, $z);
-					if($block instanceof UnknownBlock || $block instanceof Liquid || $block instanceof BaseFire ||
-						$block instanceof Magma || $block instanceof Cactus || $block instanceof Campfire ||
-						$block instanceof WitherRose || $block instanceof SweetBerryBush || $block instanceof NetherPortal){
+					if($block === null || $block->hazard){
 						return null;
 					}
 				}
@@ -192,7 +179,7 @@ final class MovementSetback{
 			//snap rounding error to the actual collision surface, including slabs and stairs
 			$floor = new AxisAlignedBB($body->minX, $feet->y - 0.05, $body->minZ, $body->maxX, $feet->y + 0.05, $body->maxZ);
 			$top = null;
-			foreach($world->getBlockCollisionBoxes($floor) as $box){
+			foreach(($world->getBlockCollisionBoxes($floor) ?? []) as $box){
 				if(abs($box->maxY - $feet->y) <= 0.05 && ($top === null || $box->maxY > $top)){
 					$top = $box->maxY;
 				}

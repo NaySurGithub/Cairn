@@ -7,12 +7,12 @@ namespace cairn\check\movement;
 use cairn\movement\MovementSetback;
 use cairn\movement\MovementTerrain;
 use cairn\network\LatencyTracker;
-use pocketmine\data\bedrock\EffectIds;
-use pocketmine\entity\Attribute;
+use cairn\state\Attribute;
+use cairn\state\EffectIds;
+use cairn\state\GameMode;
+use cairn\state\PlayerView;
+use cairn\state\Position;
 use pocketmine\math\Vector3;
-use pocketmine\network\mcpe\protocol\types\GameMode;
-use pocketmine\player\Player;
-use pocketmine\world\Position;
 use function abs;
 use function ceil;
 use function max;
@@ -54,7 +54,7 @@ final class MovementChecks{
 		return $this->setback;
 	}
 
-	public function correct(Player $player, LatencyTracker $latency, string $check, int $nowNs) : bool{
+	public function correct(PlayerView $player, LatencyTracker $latency, string $check, int $nowNs) : bool{
 		if(!$this->setback->apply($player, $latency, $check === AirJumpCheck::NAME, $nowNs)){
 			return false;
 		}
@@ -127,7 +127,7 @@ final class MovementChecks{
 	}
 
 	/** @return SpeedCheck::NAME|FlyCheck::NAME|AirJumpCheck::NAME|null */
-	public function recordInput(Player $player, LatencyTracker $latency, int $tick, int $nowNs) : ?string{
+	public function recordInput(PlayerView $player, LatencyTracker $latency, int $tick, int $nowNs) : ?string{
 		if($this->setback->awaitsPosition()){
 			return null;
 		}

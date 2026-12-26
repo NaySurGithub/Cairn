@@ -6,10 +6,10 @@ namespace cairn\movement\velocity;
 
 use cairn\movement\MovementTerrain;
 use cairn\network\TransactionQueue;
-use pocketmine\entity\EntitySizeInfo;
+use cairn\state\Position;
+use cairn\state\Size;
 use pocketmine\math\AxisAlignedBB;
 use pocketmine\math\Vector3;
-use pocketmine\world\Position;
 use function floor;
 use function max;
 use function min;
@@ -29,7 +29,7 @@ final readonly class VelocitySample{
 		return sqrt($this->delta->x ** 2 + $this->delta->z ** 2);
 	}
 
-	public function isClear(Vector3 $motion, EntitySizeInfo $size, TransactionQueue $queue, int $nowNs) : bool{
+	public function isClear(Vector3 $motion, Size $size, TransactionQueue $queue, int $nowNs) : bool{
 		$from = $this->from;
 		if(!$from->isValid() || $size->getWidth() > 2.0 || $size->getHeight() > 4.0 ||
 			!$from->getWorld()->isInLoadedTerrain($from) || MovementTerrain::inspect($from, $size) !== MovementTerrain::NORMAL){

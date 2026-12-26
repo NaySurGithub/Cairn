@@ -19,6 +19,10 @@ final class SimulatedConnection extends NetworkSession{
 	/** @var list<Vector3> */
 	public array $resets = [];
 
+	public function sendProbe(int $id) : bool{
+		return $this->sendDataPacket(NetworkStackLatencyPacket::request($id));
+	}
+
 	public function syncMovement(Vector3 $pos, ?float $yaw = null, ?float $pitch = null, int $mode = MovePlayerPacket::MODE_NORMAL) : void{
 		if($mode !== MovePlayerPacket::MODE_RESET){
 			throw new \LogicException("Expected a movement reset");

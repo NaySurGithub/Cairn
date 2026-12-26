@@ -7,6 +7,8 @@ namespace cairn\tests\check\combat;
 use cairn\check\combat\KillAuraCheck;
 use cairn\combat\AttackFrame;
 use cairn\network\LatencyTracker;
+use cairn\platform\altay\AltayPlayer;
+use cairn\platform\bedrock\InputPacket;
 use cairn\tests\fixture\SimulatedConnection;
 use cairn\tests\fixture\SimulatedInput;
 use cairn\tests\fixture\SimulatedPlayer;
@@ -42,7 +44,7 @@ final class KillAuraCheckTest extends TestCase{
 
 	private function confirm(Vector3 $position) : void{
 		$this->latency->getTransactions()->recordActor($this->target->getId(), $position);
-		$this->latency->probe($this->connection, $this->now - 2_000_000_000);
+		$this->latency->probe($this->connection->sendProbe(...), $this->now - 2_000_000_000);
 		self::assertTrue($this->latency->acknowledge($this->connection->probeId ?? 0, $this->now));
 	}
 
@@ -50,11 +52,11 @@ final class KillAuraCheckTest extends TestCase{
 		$this->now += 50_000_000;
 		++$this->sequence;
 		$packet = new SimulatedInput($this->sequence, $this->mode, $yaw, $pitch, $eyes ?? $this->player->getEyePos());
-		return $this->check->recordInput(AttackFrame::fromPacket($this->sequence, $packet, $this->now));
+		return $this->check->recordInput(AttackFrame::fromInput($this->sequence, InputPacket::read($packet), $this->now));
 	}
 
 	private function attack() : bool{
-		return $this->check->recordAttack($this->player, $this->target, $this->latency, $this->now);
+		return $this->check->recordAttack(new AltayPlayer($this->player), AltayPlayer::actor($this->target), $this->latency, $this->now);
 	}
 
 	/** @return iterable<string, array{int, bool}> */
@@ -97,8 +99,8 @@ final class KillAuraCheckTest extends TestCase{
 		for($i = 1; $i <= 6; ++$i){
 			$order = $i % 2 === 0 ? [$second, $this->target] : [$this->target, $second];
 			foreach($order as $target){
-				$this->check->recordAttack($this->player, $target, $this->latency, $this->now);
-				self::assertFalse($this->check->recordAttack($this->player, $target, $this->latency, $this->now));
+				$this->check->recordAttack(new AltayPlayer($this->player), AltayPlayer::actor($target), $this->latency, $this->now);
+				self::assertFalse($this->check->recordAttack(new AltayPlayer($this->player), AltayPlayer::actor($target), $this->latency, $this->now));
 			}
 			self::assertSame($i % 3 === 0, $this->input());
 		}
@@ -114,7 +116,7 @@ final class KillAuraCheckTest extends TestCase{
 		$this->input();
 		for($i = 0; $i < 6; ++$i){
 			$this->attack();
-			$this->check->recordAttack($this->player, $second, $this->latency, $this->now);
+			$this->check->recordAttack(new AltayPlayer($this->player), AltayPlayer::actor($second), $this->latency, $this->now);
 			self::assertFalse($this->input());
 		}
 		$this->latency = new LatencyTracker();
@@ -124,7 +126,7 @@ final class KillAuraCheckTest extends TestCase{
 			$yaw = $i % 2 === 0 ? 0.0 : 180.0;
 			$this->input($yaw);
 			$this->attack();
-			$this->check->recordAttack($this->player, $second, $this->latency, $this->now);
+			$this->check->recordAttack(new AltayPlayer($this->player), AltayPlayer::actor($second), $this->latency, $this->now);
 			self::assertFalse($this->input(180.0 - $yaw));
 		}
 		self::assertStringContainsString("0 multi", $this->check->getReport());

@@ -7,12 +7,12 @@ namespace cairn\check\combat;
 use cairn\combat\AttackFrame;
 use cairn\network\LatencyTracker;
 use cairn\network\TransactionQueue;
-use pocketmine\entity\Living;
+use cairn\state\Actor;
+use cairn\state\GameMode;
+use cairn\state\InputMode;
+use cairn\state\PlayerView;
 use pocketmine\math\AxisAlignedBB;
 use pocketmine\math\Vector3;
-use pocketmine\network\mcpe\protocol\types\GameMode;
-use pocketmine\network\mcpe\protocol\types\InputMode;
-use pocketmine\player\Player;
 use function abs;
 use function is_finite;
 use function max;
@@ -75,8 +75,8 @@ final class ReachCheck{
 		$this->attackNs = $nowNs;
 	}
 
-	public function check(Player $player, Living $target, LatencyTracker $latency, int $nowNs) : bool{
-		$id = $target->getId();
+	public function check(PlayerView $player, Actor $target, LatencyTracker $latency, int $nowNs) : bool{
+		$id = $target->id;
 		$targetId = $this->targetId;
 		$this->targetId = null;
 		if($targetId !== $id || $nowNs - $this->attackNs > 150_000_000){
@@ -111,10 +111,10 @@ final class ReachCheck{
 		//the entity cap is separate from the block picking distance
 		$this->limit = $creative ? 7.0 : 3.0;
 		$eyes = $player->getEyePos();
-		$size = $target->getSize();
+		$size = $target->size;
 		$width = $size->getWidth() * 0.5;
 		$height = $size->getHeight();
-		$offset = $target->getOffsetPosition(new Vector3(0, 0, 0))->y;
+		$offset = $target->networkOffset;
 		$bounds->offset(-$eyes->x, -$eyes->y - $offset, -$eyes->z);
 		$bounds->expand($width, 0.0, $width);
 		$bounds->maxY += $height;

@@ -9,6 +9,7 @@ use cairn\check\movement\FlyCheck;
 use cairn\check\movement\MovementChecks;
 use cairn\check\movement\SpeedCheck;
 use cairn\network\LatencyTracker;
+use cairn\platform\altay\AltayPlayer;
 use cairn\tests\fixture\Environment;
 use cairn\tests\fixture\SimulatedConnection;
 use cairn\tests\fixture\SimulatedInput;
@@ -57,7 +58,7 @@ final class MovementChecksTest extends TestCase{
 		$this->player->grounded = $ground;
 		$this->player->feet->x += $dx;
 		$this->player->feet->y += $dy;
-		return $this->checks->recordInput($this->player, $this->latency, $tick, $nowNs ?? $tick * 50_000_000);
+		return $this->checks->recordInput(new AltayPlayer($this->player), $this->latency, $tick, $nowNs ?? $tick * 50_000_000);
 	}
 
 	/** @return iterable<string, array{float, float, bool, ?string}> */
@@ -86,7 +87,7 @@ final class MovementChecksTest extends TestCase{
 					self::assertTrue($this->latency->acknowledge($replies[$tick], $now));
 				}
 				if($tick % 10 === 0){
-					$this->latency->probe($this->connection, $now);
+					$this->latency->probe($this->connection->sendProbe(...), $now);
 					$replies[$tick + 40] = ($this->connection->probeId ?? 0) * 1000;
 				}
 				//the connection stalls after tick 49, then 40 ordered inputs arrive at once
@@ -129,7 +130,7 @@ final class MovementChecksTest extends TestCase{
 			if($tick === 2){
 				$this->player->jump = 0.42;
 				$this->checks->synchronize(80_000_000);
-				$this->latency->probe($this->connection, 90_000_000);
+				$this->latency->probe($this->connection->sendProbe(...), 90_000_000);
 				self::assertTrue($this->latency->acknowledge($this->connection->probeId ?? 0, 100_000_000));
 			}
 			self::assertNull($this->input($tick, 0.31, $dy, false), "tick $tick");
@@ -148,7 +149,7 @@ final class MovementChecksTest extends TestCase{
 			$this->checks->reset();
 			$this->latency = new LatencyTracker();
 			$this->latency->getTransactions()->changes()->effects[$id] = ["amplifier" => 8, "expires" => 2_000_000_000];
-			$this->latency->probe($this->connection, 0);
+			$this->latency->probe($this->connection->sendProbe(...), 0);
 			self::assertTrue($this->latency->acknowledge($this->connection->probeId ?? 0, 2_000_000_000));
 			$dy = match($id){
 				EffectIds::LEVITATION => 0.45,
@@ -202,7 +203,7 @@ final class MovementChecksTest extends TestCase{
 
 	public function testMotionAppliesAcrossAckAndEventuallyExpires() : void{
 		$this->checks->recordMotion(new Vector3(0.7, 0.6, 0), 0);
-		$this->latency->probe($this->connection, 1);
+		$this->latency->probe($this->connection->sendProbe(...), 1);
 		for($tick = 0; $tick < 54; ++$tick){
 			if($tick === 40){
 				self::assertTrue($this->latency->acknowledge($this->connection->probeId ?? 0, 2_000_000_001));
@@ -224,11 +225,11 @@ final class MovementChecksTest extends TestCase{
 	}
 
 	public function testCorrectionNeedsTheCoveringReply() : void{
-		$this->latency->probe($this->connection, 0);
+		$this->latency->probe($this->connection->sendProbe(...), 0);
 		$early = $this->connection->probeId ?? 0;
 		$this->checks->synchronize(100_000_000);
 		$this->latency->getTransactions()->changes()->correction = new Vector3(20, 85, 30);
-		$this->latency->probe($this->connection, 500_000_000);
+		$this->latency->probe($this->connection->sendProbe(...), 500_000_000);
 		self::assertTrue($this->latency->acknowledge($early, 2_000_000_000));
 		for($tick = 40; $tick < 50; ++$tick){
 			self::assertNull($this->input($tick, 2.0, 2.0, false));
@@ -244,7 +245,7 @@ final class MovementChecksTest extends TestCase{
 		$batch = $this->latency->getTransactions()->changes();
 		$batch->attributes[Attribute::MOVEMENT_SPEED] = 0.23;
 		$batch->effects[EffectIds::SLOW_FALLING] = ["amplifier" => 0, "expires" => null];
-		$this->latency->probe($this->connection, 0);
+		$this->latency->probe($this->connection->sendProbe(...), 0);
 		self::assertTrue($this->latency->acknowledge($this->connection->probeId ?? 0, 2_000_000_000));
 		for($tick = 40; $tick < 70; ++$tick){
 			self::assertNull($this->input($tick, 0.49, 0, true));
@@ -317,7 +318,7 @@ final class MovementChecksTest extends TestCase{
 
 	public function testMotionExpiresWhileStandingStill() : void{
 		$this->checks->recordMotion(new Vector3(1.0, 0.5, 0), 0);
-		$this->latency->probe($this->connection, 1);
+		$this->latency->probe($this->connection->sendProbe(...), 1);
 		self::assertTrue($this->latency->acknowledge($this->connection->probeId ?? 0, 2_000_000_001));
 		for($tick = 41; $tick < 66; ++$tick){
 			self::assertNull($this->input($tick, 0, 0, true));
@@ -374,7 +375,7 @@ final class MovementChecksTest extends TestCase{
 
 	public function testFloorChangeNeedsAcknowledgementBeforeHoverCanFlag() : void{
 		$this->latency->getTransactions()->changes()->setBlock(-1, 63, 0, 0, 0);
-		$this->latency->probe($this->connection, 0);
+		$this->latency->probe($this->connection->sendProbe(...), 0);
 		for($tick = 0; $tick < 40; ++$tick){
 			self::assertNull($this->input($tick, 0, 0, false));
 		}
@@ -426,7 +427,7 @@ final class MovementChecksTest extends TestCase{
 	}
 
 	public function testAirJumpDuringBatchedFallAtTwoSecondsRtt() : void{
-		$this->latency->probe($this->connection, 0);
+		$this->latency->probe($this->connection->sendProbe(...), 0);
 		self::assertTrue($this->latency->acknowledge($this->connection->probeId ?? 0, 2_000_000_000));
 		self::assertNull($this->input(40, 0, -0.5, false));
 		for($tick = 41; $tick <= 80; ++$tick){

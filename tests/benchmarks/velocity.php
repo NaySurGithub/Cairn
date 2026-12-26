@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 use cairn\check\movement\VelocityChecks;
 use cairn\network\LatencyTracker;
+use cairn\platform\altay\AltayPlayer;
+use cairn\platform\bedrock\InputPacket;
 use cairn\tests\fixture\SimulatedConnection;
 use cairn\tests\fixture\SimulatedInput;
 use cairn\tests\fixture\SimulatedPlayer;
@@ -32,7 +34,7 @@ for($tick = 0; $tick < 1100; ++$tick){
 			$checks->expectHit($tick, $now);
 			$checks->sent($motion, $tick, $now);
 			$latency->getTransactions()->changes()->motion = $motion;
-			$latency->probe($connection, $now + 1);
+			$latency->probe($connection->sendProbe(...), $now + 1);
 			$replies[$tick + 40][$index] = $connection->probeId;
 		}
 		if(isset($replies[$tick][$index])){
@@ -44,7 +46,7 @@ for($tick = 0; $tick < 1100; ++$tick){
 		$feet = $player->feet->add(0.24 * $scale, $dy, -0.32 * $scale)->round(4);
 		$feet->y = max(64.0, $feet->y);
 		$input = new SimulatedInput($tick, testPosition: $player->getOffsetPosition($feet));
-		if($checks->isTracking() && $checks->recordInput($player, $input, $latency, $tick + 1, $now) !== []){
+		if($checks->isTracking() && $checks->recordInput(new AltayPlayer($player), InputPacket::read($input), $latency, $tick + 1, $now) !== []){
 			throw new RuntimeException("Unexpected velocity violation at tick $tick");
 		}
 		$player->feet = $feet;

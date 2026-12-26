@@ -6,7 +6,7 @@ namespace cairn\check\combat;
 
 use cairn\combat\ClickBlock;
 use cairn\combat\ClickRhythm;
-use pocketmine\network\mcpe\protocol\types\InputMode;
+use cairn\state\InputMode;
 use function abs;
 use function count;
 use function exp;
