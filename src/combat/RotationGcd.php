@@ -119,7 +119,12 @@ final class RotationGcd{
 				break;
 			}
 			//use the longest turn to reduce the rounding error of a single count
-			$step = $largest / round($largest / $step);
+			$maxCount = round($largest / $step);
+			$step = $largest / $maxCount;
+			//even a perfect fit can't give us more distinct counts than this
+			if($minCounts > 1 && $maxCount - round($smallest / $step) + 1 < $minCounts){
+				continue;
+			}
 			$tolerance = max(0.00035, $step * 0.015);
 			$counts = [];
 			$sum = 0.0;

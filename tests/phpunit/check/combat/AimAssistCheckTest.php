@@ -27,6 +27,21 @@ final class AimAssistCheckTest extends TestCase{
 		yield "touch" => [InputMode::TOUCHSCREEN];
 	}
 
+	public function testCalibrationNeedsFourDistinctCountsEvenWithRoundingNoise() : void{
+		$gcd = new RotationGcd();
+		foreach([1, 3, 4] as $distinct){
+			for($i = 0; $i < 24; ++$i){
+				$gcd->record(0.15 * (13 + $i % $distinct) + ($i % 5) * 0.00001, 0.0);
+			}
+			$step = $gcd->getStep();
+			if($distinct < 4){
+				self::assertNull($step);
+			}else{
+				self::assertEqualsWithDelta(0.15, $step ?? 0.0, 0.00001);
+			}
+		}
+	}
+
 	public function testHalfDegreeAndHalfStepAreDifferent() : void{
 		$gcd = new RotationGcd();
 		for($i = 0; $i < 24; ++$i){
