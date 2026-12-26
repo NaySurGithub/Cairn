@@ -42,8 +42,9 @@ final class LatencyTracker{
 
 	public function probe(NetworkSession $connection, int $nowNs) : void{
 		if($this->lastProbeNs !== null){
+			//allow half a tick of skew between the first input and the next scheduler heartbeat
 			$intervalNs = $this->transactions->hasChanges() ?
-				($this->stagger ? 50_000_000 : self::TRANSACTION_INTERVAL_NS) : self::INTERVAL_NS;
+				($this->stagger ? 25_000_000 : self::TRANSACTION_INTERVAL_NS) : self::INTERVAL_NS;
 			if($nowNs - $this->lastProbeNs < $intervalNs){
 				return;
 			}

@@ -63,16 +63,18 @@ final class LatencyTrackerTest extends TestCase{
 		$a->getTransactions()->changes()->gameMode = 0;
 		$b->getTransactions()->changes()->gameMode = 1;
 		for($tick = 1; $tick <= 8; ++$tick){
-			$now = $tick * 50_000_000;
-			$a->probe($this->connection, $now);
-			$b->probe($second, $now);
+			$now = $tick * 50_000_000 - 2_000_000;
+			foreach([$now, $now + 2_000_000] as $time){
+				$a->probe($this->connection, $time);
+				$b->probe($second, $time);
+			}
 			self::assertSame(2 + $tick, $this->connection->probes + $second->probes);
 			$a->getTransactions()->changes()->gameMode = 0;
 			$b->getTransactions()->changes()->gameMode = 1;
 		}
 		self::assertSame(5, $this->connection->probes);
 		self::assertSame(5, $second->probes);
-		self::assertTrue($a->acknowledge($this->connection->probeId ?? 0, 2_350_000_000));
+		self::assertTrue($a->acknowledge($this->connection->probeId ?? 0, 2_348_000_000));
 		self::assertTrue($b->acknowledge($second->probeId ?? 0, 2_400_000_000));
 		self::assertSame(0, $a->getTransactions()->getConfirmed()->getGameMode());
 		self::assertSame(1, $b->getTransactions()->getConfirmed()->getGameMode());
