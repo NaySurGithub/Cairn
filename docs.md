@@ -28,7 +28,7 @@ php -d phar.readonly=0 scripts/build.php aquarelay
 | --- | --- | --- |
 | Input rate | Inputs from the network session | Inputs forwarded by the proxy |
 | Reach, Hitbox, KillAura, AutoClicker, Aim Assist | Player inputs, confirmed target state, server melee events | Attack transactions with a known player pose and a confirmed target. Coverage depends on actor metadata and standard camera behavior. |
-| Speed, Fly, AirJump | Applied movement and server collision | Ordered client positions, confirmed player attributes and independently checked terrain from a configured backend palette |
+| Speed, Fly, AirJump, Jesus | Applied movement and server collision | Ordered client positions, confirmed player attributes and independently checked terrain from a configured backend palette |
 | NoFall A and B | Applied positions, collision and correlated fall damage when available | Ordered client positions, confirmed ordinary terrain and confirmed player state. Fall damage is unavailable. Equipment coverage currently requires confirmed empty boots. |
 | Velocity A and B | Observed hit and its acknowledged motion | Motion provides an exemption. Measuring a response requires the hit cause and applied movement samples, which the proxy cannot establish from its packet events. |
 
@@ -265,6 +265,18 @@ The next input must follow the gravity curve of a jump. A confirmed jump
 starts a new arc for Fly A so the same jump cannot count towards both
 checks. AirJump A has its own action thresholds. Fly A still recognises
 the new arc when AirJump alerts are disabled.
+
+### Jesus A
+
+`jesus-a` reports sustained movement across open water or lava. It requires
+at least ten consecutive steps, 1.5 blocks of horizontal displacement and
+no more than 0.045 blocks of vertical variation. Each step needs liquid
+under the whole footprint and clear air above it. A bank, ice, a lily pad,
+swimming, a recent impulse or an unresolved block change breaks the sample.
+AquaRelay needs a verified palette with the liquid and air IDs mapped.
+
+The default action is an alert. Altay can also return the player to a
+previously verified landing when a setback threshold is configured.
 
 ### NoFall A
 

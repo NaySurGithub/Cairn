@@ -171,22 +171,22 @@ function downstream(FixturePlayer $player, DataPacket $packet, ?BackendServer $b
 	$event->call();
 }
 
-function input(int $tick, float $y, bool $collision = false) : PlayerAuthInputPacket{
+function input(int $tick, float $y, bool $collision = false, float $x = 3.5) : PlayerAuthInputPacket{
 	$flags = new BitSet(PlayerAuthInputFlags::NUMBER_OF_FLAGS);
 	$flags->set(PlayerAuthInputFlags::VERTICAL_COLLISION, $collision);
 	return PlayerAuthInputPacket::create(
-		new Vector3(3.5, $y + 1.62, 3.5), 0.0, $tick * 0.1, 0.0, 0.0, 0.0,
+		new Vector3($x, $y + 1.62, 3.5), 0.0, $tick * 0.1, 0.0, 0.0, 0.0,
 		$flags, InputMode::MOUSE_KEYBOARD, PlayMode::NORMAL, InteractionMode::CROSSHAIR, null,
 		new Vector2(0, 0), $tick, new Vector3(0, 0, 0), null, null, null, null, 0.0, 0.0,
 		new Vector3(0, 0, 1), new Vector2(0, 0)
 	);
 }
 
-function terrain(FixturePlayer $player, bool $cache = false) : void{
+function terrain(FixturePlayer $player, bool $cache = false, int $floor = 1) : void{
 	$sections = "";
 	for($y = -4; $y <= 5; ++$y){
-		// one packed runtime ID in each version 9 section, solid through block Y 63
-		$sections .= pack("CCCC", 9, 1, $y & 255, 1) . chr($y < 4 ? 2 : 0);
+		// one packed runtime ID in each version 9 section, floor through block Y 63
+		$sections .= pack("CCCC", 9, 1, $y & 255, 1) . chr($y < 4 ? $floor * 2 : 0);
 	}
 	downstream($player, LevelChunkPacket::create(new ChunkPosition(0, 0), 0, 10, null, $cache, $cache ? [45] : [], $sections, false));
 }
@@ -284,6 +284,30 @@ function integration(RelayListener $listener, BackendServer $backend) : void{
 	echo "AquaRelay load, wire dispatch, 2 s acknowledgements, NoFall A/B, actor identity and transfer isolation passed.\n";
 }
 
+function liquidWalk(RelayListener $listener, BackendServer $backend) : void{
+	$player = new FixturePlayer("liquid", $backend, 63);
+	start($player);
+	terrain($player, floor: 2);
+	metadata($player);
+	$core = $listener->getSession($player)?->core ?? throw new RuntimeException("No liquid session");
+	$listener->tick();
+	$id = $player->connection->probeId ?? throw new RuntimeException("No terrain probe");
+	for($tick = 1; $tick <= 18; ++$tick){
+		upstream($player, input($tick, 64.0, x: 3.5 + 0.2 * $tick));
+	}
+	ensure(!isset($core->getLevels(hrtime(true))["jesus-a"]), "Unacknowledged liquid counted");
+	usleep(2_000_000);
+	ensure(upstream($player, NetworkStackLatencyPacket::response($id * 1000)), "Liquid ACK forwarded");
+	usleep(210_000);
+	for(; $tick <= 37; ++$tick){
+		ensure(!upstream($player, input($tick, 64.0, x: 3.5 + 0.2 * $tick)), "Liquid observation cancelled input");
+	}
+	$levels = $core->getLevels(hrtime(true));
+	ensure(($levels["jesus-a"] ?? 0) === 1 && !isset($levels["fly-a"]), "Liquid traversal was not isolated from flight");
+	(new PlayerQuitEvent($player))->call();
+	echo "Jesus A on confirmed liquid terrain passed.\n";
+}
+
 function benchmark(RelayListener $listener, BackendServer $backend) : void{
 	$players = [];
 	for($i = 0; $i < 100; ++$i){
@@ -336,7 +360,7 @@ function benchmark(RelayListener $listener, BackendServer $backend) : void{
 $root = dirname(__DIR__, 2);
 $data = sys_get_temp_dir() . "/cairn-integration-" . bin2hex(random_bytes(6)) . "/";
 mkdir($data . "data/Cairn", 0755, true);
-file_put_contents($data . "data/Cairn/palettes.yml", "fixture:\n  protocol: " . ProtocolInfo::CURRENT_PROTOCOL . "\n  hashed: false\n  blocks:\n    0: air\n    1: solid\n");
+file_put_contents($data . "data/Cairn/palettes.yml", "fixture:\n  protocol: " . ProtocolInfo::CURRENT_PROTOCOL . "\n  hashed: false\n  blocks:\n    0: air\n    1: solid\n    2: liquid\n");
 $server = new class extends ProxyServer{
 	private FixtureLogger $testLogger;
 	private TaskScheduler $testScheduler;
@@ -364,6 +388,7 @@ if(in_array("--benchmark", $argv, true)){
 	benchmark($listener, $backend);
 }else{
 	integration($listener, $backend);
+	liquidWalk($listener, $backend);
 }
 $manager->disablePlugin($plugin);
 ensure(!HandlerList::hasHandlers(ClientPacketEvent::class), "Disable retained packet listener");

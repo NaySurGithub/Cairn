@@ -9,6 +9,7 @@ use cairn\check\combat\HitboxCheck;
 use cairn\check\combat\KillAuraCheck;
 use cairn\check\movement\AirJumpCheck;
 use cairn\check\movement\FlyCheck;
+use cairn\check\movement\JesusCheck;
 use cairn\check\movement\NoFallCheck;
 use cairn\check\movement\SpeedCheck;
 use cairn\check\movement\VelocityAxisCheck;
@@ -55,7 +56,8 @@ final class InputProcessor{
 					$rules = match($check){
 						SpeedCheck::NAME => $config->speed,
 						AirJumpCheck::NAME => $config->airJump,
-						FlyCheck::NAME => $config->fly
+						FlyCheck::NAME => $config->fly,
+						JesusCheck::NAME => $config->jesus
 					};
 					if($this->violations->handle($player, $session, $check, $rules, $nowNs, $movement->getMeasurement($check)) && $cancelMovement){
 						$cancel = true;

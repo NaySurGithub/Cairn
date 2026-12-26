@@ -34,6 +34,7 @@ final class SimulatedPlayer extends Player{
 	public bool $spectator = false;
 	public bool $grounded = true;
 	public bool $riding = false;
+	public bool $testSwimming = false;
 	public bool $allowTestFlight = false;
 	public float $speed = 0.1;
 	public float $jump = 0.42;
@@ -130,6 +131,10 @@ final class SimulatedPlayer extends Player{
 
 	public function isAlive() : bool{
 		return true;
+	}
+
+	public function isSwimming() : bool{
+		return $this->testSwimming;
 	}
 
 	public function isRiding() : bool{

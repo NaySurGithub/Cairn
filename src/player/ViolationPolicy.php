@@ -6,6 +6,7 @@ namespace cairn\player;
 
 use cairn\check\movement\AirJumpCheck;
 use cairn\check\movement\FlyCheck;
+use cairn\check\movement\JesusCheck;
 use cairn\check\movement\NoFallCheck;
 use cairn\check\movement\NoFallMotionCheck;
 use cairn\check\movement\SpeedCheck;
@@ -51,7 +52,7 @@ final class ViolationPolicy{
 		}
 		if($player instanceof CorrectablePlayer && $rules->setback > 0 && $level >= $rules->setback){
 			$corrected = match($check){
-				SpeedCheck::NAME, FlyCheck::NAME, AirJumpCheck::NAME, VelocityAxisCheck::HORIZONTAL, VelocityAxisCheck::VERTICAL =>
+				SpeedCheck::NAME, FlyCheck::NAME, AirJumpCheck::NAME, JesusCheck::NAME, VelocityAxisCheck::HORIZONTAL, VelocityAxisCheck::VERTICAL =>
 					$session->getMovementChecks()?->correct($player, $session->getLatency(), $check, $nowNs),
 				default => $this->setBack($player, $session->getSetbackPosition())
 			};

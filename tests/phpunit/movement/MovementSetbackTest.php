@@ -6,6 +6,7 @@ namespace cairn\tests\movement;
 
 use cairn\check\movement\AirJumpCheck;
 use cairn\check\movement\FlyCheck;
+use cairn\check\movement\JesusCheck;
 use cairn\check\movement\MovementChecks;
 use cairn\check\movement\SpeedCheck;
 use cairn\network\LatencyTracker;
@@ -116,6 +117,7 @@ final class MovementSetbackTest extends TestCase{
 		$rules = match($check){
 			SpeedCheck::NAME => $this->config->speed,
 			FlyCheck::NAME => $this->config->fly,
+			JesusCheck::NAME => $this->config->jesus,
 			AirJumpCheck::NAME => $this->config->airJump
 		};
 		return $this->handler->handle($this->player, $this->session, $check, $rules, $now);

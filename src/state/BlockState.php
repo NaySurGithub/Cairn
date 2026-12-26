@@ -9,6 +9,8 @@ final readonly class BlockState{
 		public int $terrain,
 		public bool $solid = false,
 		public bool $hazard = false,
-		public bool $fallExempt = false
+		public bool $fallExempt = false,
+		public bool $liquid = false,
+		public bool $air = false
 	){}
 }

@@ -38,6 +38,8 @@ final readonly class CairnConfig{
 		public CheckConfig $fly,
 		public bool $airJumpEnabled,
 		public CheckConfig $airJump,
+		public bool $jesusEnabled,
+		public CheckConfig $jesus,
 		public bool $noFallAEnabled,
 		public CheckConfig $noFallA,
 		public bool $noFallBEnabled,
@@ -68,7 +70,7 @@ final readonly class CairnConfig{
 		$checks = $data["checks"] ?? null;
 		if(!is_array($checks) || array_diff_key($checks, [
 			"input-rate" => true, "aim-assist" => true, "kill-aura-a" => true, "hitbox-a" => true, "auto-clicker-a" => true, "reach-a" => true,
-			"speed-a" => true, "fly-a" => true, "air-jump-a" => true,
+			"speed-a" => true, "fly-a" => true, "air-jump-a" => true, "jesus-a" => true,
 			"no-fall-a" => true, "no-fall-b" => true,
 			"velocity-a" => true, "velocity-b" => true
 		]) !== []){
@@ -87,6 +89,7 @@ final readonly class CairnConfig{
 		$speed = self::section($checks, "speed-a", $defaults);
 		$fly = self::section($checks, "fly-a", $defaults);
 		$airJump = self::section($checks, "air-jump-a", $defaults);
+		$jesus = self::section($checks, "jesus-a", $defaults);
 		$noFallA = self::section($checks, "no-fall-a", $defaults);
 		$noFallB = self::section($checks, "no-fall-b", $defaults);
 		$velocityA = self::section($checks, "velocity-a", $defaults);
@@ -116,6 +119,8 @@ final readonly class CairnConfig{
 			self::check($fly, "fly-a"),
 			$airJump["enabled"],
 			self::check($airJump, "air-jump-a"),
+			$jesus["enabled"],
+			self::check($jesus, "jesus-a"),
 			$noFallA["enabled"],
 			self::check($noFallA, "no-fall-a"),
 			$noFallB["enabled"],

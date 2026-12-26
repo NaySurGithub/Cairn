@@ -11,6 +11,7 @@ use cairn\check\combat\KillAuraCheck;
 use cairn\check\combat\ReachCheck;
 use cairn\check\movement\AirJumpCheck;
 use cairn\check\movement\FlyCheck;
+use cairn\check\movement\JesusCheck;
 use cairn\check\movement\NoFallCheck;
 use cairn\check\movement\NoFallMotionCheck;
 use cairn\check\movement\SpeedCheck;
@@ -60,6 +61,7 @@ final class Chat{
 			SpeedCheck::NAME => F::GOLD . "Speed A",
 			FlyCheck::NAME => F::AQUA . "Fly A",
 			AirJumpCheck::NAME => F::GREEN . "AirJump A",
+			JesusCheck::NAME => F::MATERIAL_LAPIS . "Jesus A",
 			NoFallCheck::NAME => F::GREEN . "NoFall A",
 			NoFallMotionCheck::NAME => F::MATERIAL_COPPER . "NoFall B",
 			VelocityAxisCheck::HORIZONTAL => F::MATERIAL_DIAMOND . "Velocity A",

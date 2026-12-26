@@ -28,12 +28,12 @@ final readonly class BlockPalette{
 			throw new InvalidArgumentException("Invalid block palette");
 		}
 		$types = [
-			"air" => new BlockState(MovementTerrain::NORMAL),
+			"air" => new BlockState(MovementTerrain::NORMAL, air: true),
 			"solid" => new BlockState(MovementTerrain::NORMAL, true),
 			"slippery" => new BlockState(MovementTerrain::SLIPPERY, true),
 			"bounce" => new BlockState(MovementTerrain::BOUNCE, true),
 			"cushion" => new BlockState(MovementTerrain::NORMAL, true, fallExempt: true),
-			"liquid" => new BlockState(MovementTerrain::BOUNCE, hazard: true),
+			"liquid" => new BlockState(MovementTerrain::BOUNCE, hazard: true, liquid: true),
 			"climbable" => new BlockState(MovementTerrain::CLIMBABLE)
 		];
 		$blocks = [];

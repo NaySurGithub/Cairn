@@ -54,7 +54,7 @@ final class FallListenerTest extends TestCase{
 		if(!is_array($checks)){
 			self::fail("Missing check options");
 		}
-		foreach(["speed-a", "fly-a", "air-jump-a", "velocity-a", "velocity-b"] as $name){
+		foreach(["speed-a", "fly-a", "air-jump-a", "jesus-a", "velocity-a", "velocity-b"] as $name){
 			$checks[$name] = ["enabled" => false, "decay-interval" => 60, "alert" => 0, "cancel" => 0, "setback" => 0, "kick" => 0];
 		}
 		$settings["checks"] = $checks;

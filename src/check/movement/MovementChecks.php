@@ -29,6 +29,7 @@ final class MovementChecks{
 	private ?SpeedCheck $speed;
 	private ?FlyCheck $fly;
 	private ?AirJumpCheck $airJump;
+	private ?JesusCheck $jesus;
 	private ?Position $last = null;
 	private int $tick = 0;
 	private int $inputNs = 0;
@@ -43,8 +44,9 @@ final class MovementChecks{
 	private int $samples = 0;
 	private int $gaps = 0;
 
-	public function __construct(bool $speed, bool $fly, private bool $airJumpEnabled){
+	public function __construct(bool $speed, bool $fly, private bool $airJumpEnabled, bool $jesus = false){
 		$this->setback = new MovementSetback();
+		$this->jesus = $jesus ? new JesusCheck() : null;
 		$this->speed = $speed ? new SpeedCheck() : null;
 		$this->fly = $fly ? new FlyCheck() : null;
 		//classify jumps even when only fly is enabled
@@ -79,6 +81,7 @@ final class MovementChecks{
 
 	public function discardInput() : void{
 		$this->last = null;
+		$this->jesus?->reset();
 		$this->speed?->reset(true);
 		$this->resetVertical();
 	}
@@ -95,6 +98,7 @@ final class MovementChecks{
 
 	public function synchronize(int $nowNs) : void{
 		$this->last = null;
+		$this->jesus?->reset();
 		$this->speed?->reset();
 		$this->resetVertical();
 		$this->syncNs = $nowNs;
@@ -110,6 +114,7 @@ final class MovementChecks{
 		if($horizontal === 0.0 && $motion->y === 0.0){
 			return;
 		}
+		$this->jesus?->reset();
 		$this->horizontalImpulse = max($this->horizontalImpulse, $horizontal);
 		$this->motionNs = $nowNs;
 		$this->motionTicks = 16;
@@ -127,7 +132,7 @@ final class MovementChecks{
 		return ($confirmed === null || $confirmed <= $sentNs) && $nowNs - $sentNs < LatencyTracker::TIMEOUT_NS;
 	}
 
-	/** @return SpeedCheck::NAME|FlyCheck::NAME|AirJumpCheck::NAME|null */
+	/** @return SpeedCheck::NAME|FlyCheck::NAME|AirJumpCheck::NAME|JesusCheck::NAME|null */
 	public function recordInput(PlayerView $player, LatencyTracker $latency, int $tick, int $nowNs) : ?string{
 		if($this->setback->awaitsPosition()){
 			return null;
@@ -174,6 +179,7 @@ final class MovementChecks{
 		if(!$player->isAlive() || $player->isCreative() || $player->isRiding() || $player->isFlying() ||
 			$player->isSleeping() || !$player->hasBlockCollision() || $player->isGliding() ||
 			$mode === GameMode::CREATIVE || $mode === GameMode::SPECTATOR || !$feet->getWorld()->isInLoadedTerrain($feet)){
+			$this->jesus?->reset();
 			$this->skipSpeed = $this->skipFly = 12;
 			$this->speed?->reset();
 			$this->resetVertical();
@@ -201,6 +207,12 @@ final class MovementChecks{
 			if($this->verticalTicks > 0){
 				--$this->verticalTicks;
 			}
+		}
+
+		if($this->jesus !== null && $this->motionTicks === 0 && $this->verticalTicks === 0 &&
+			$this->jesus->record($player, $latency, $feet, $horizontal, $dy, $tick, $nowNs)){
+			$this->resetVertical();
+			return JesusCheck::NAME;
 		}
 
 		if($grounded && $wasGrounded && $horizontal === 0.0 && $dy === 0.0){
@@ -307,6 +319,7 @@ final class MovementChecks{
 			SpeedCheck::NAME => $this->speed,
 			AirJumpCheck::NAME => $this->airJump,
 			FlyCheck::NAME => $this->fly,
+			JesusCheck::NAME => $this->jesus,
 			default => null
 		})?->getMeasurement() ?? "";
 	}

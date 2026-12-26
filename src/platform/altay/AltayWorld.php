@@ -67,17 +67,22 @@ final class AltayWorld implements WorldView{
 		if($block::class === Air::class){
 			/** @var BlockState|null $air */
 			static $air = null;
-			return $air ??= new BlockState(MovementTerrain::NORMAL);
+			return $air ??= new BlockState(MovementTerrain::NORMAL, air: true);
+		}
+		if($block instanceof Liquid){
+			/** @var BlockState|null $liquid */
+			static $liquid = null;
+			return $liquid ??= new BlockState(MovementTerrain::BOUNCE, hazard: true, liquid: true);
 		}
 		$terrain = match(true){
-			$block instanceof Slime, $block instanceof Bed, $block instanceof Liquid,
+			$block instanceof Slime, $block instanceof Bed,
 				$block::class === "pocketmine\\block\\BubbleColumn" => MovementTerrain::BOUNCE,
 			$block->canClimb(), $block instanceof Cobweb, $block instanceof SweetBerryBush,
 				$block::class === "pocketmine\\block\\HoneyBlock", $block::class === "pocketmine\\block\\PowderSnow" => MovementTerrain::CLIMBABLE,
 			$block->getFrictionFactor() > 0.6, $block instanceof SoulSand => MovementTerrain::SLIPPERY,
 			default => MovementTerrain::NORMAL
 		};
-		$hazard = $block instanceof Liquid || $block instanceof BaseFire || $block instanceof Magma ||
+		$hazard = $block instanceof BaseFire || $block instanceof Magma ||
 			$block instanceof Cactus || $block instanceof Campfire || $block instanceof WitherRose ||
 			$block instanceof SweetBerryBush || $block instanceof NetherPortal;
 		return new BlockState($terrain, $block->isSolid(), $hazard, $block instanceof HayBale ||

@@ -253,9 +253,9 @@ final class PlayerSession{
 		) : null;
 		$this->velocityChecks = $config->velocityAEnabled || $config->velocityBEnabled ?
 			new VelocityChecks($config->velocityAEnabled, $config->velocityBEnabled) : null;
-		$this->movementChecks = $config->speedEnabled || $config->flyEnabled || $config->airJumpEnabled ||
+		$this->movementChecks = $config->speedEnabled || $config->flyEnabled || $config->airJumpEnabled || $config->jesusEnabled ||
 			($config->velocityAEnabled && $config->velocityA->setback > 0) || ($config->velocityBEnabled && $config->velocityB->setback > 0) ?
-			new MovementChecks($config->speedEnabled, $config->flyEnabled, $config->airJumpEnabled) : null;
+			new MovementChecks($config->speedEnabled, $config->flyEnabled, $config->airJumpEnabled, $config->jesusEnabled) : null;
 		$this->attackTarget = null;
 		$this->autoClicker = $config->autoClickerEnabled ? new AutoClickerCheck() : null;
 		$this->reach = $config->reachEnabled ? new ReachCheck() : null;

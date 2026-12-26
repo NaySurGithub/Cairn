@@ -70,7 +70,7 @@ final class ClientWorld implements WorldView{
 		if($extra !== null){
 			$block = $this->palette->get($extra);
 			if($block === null || $block->hazard || $block->solid || $block->terrain !== 0){
-				return $block?->hazard ? $block : null;
+				return null;
 			}
 		}elseif($section->hasLayer(1)){
 			return null;
@@ -82,7 +82,7 @@ final class ClientWorld implements WorldView{
 			}
 			/** @var BlockState|null $air */
 			static $air = null;
-			return $air ??= new BlockState(0);
+			return $air ??= new BlockState(0, air: true);
 		}
 		return $this->palette->get($id);
 	}
@@ -106,15 +106,25 @@ final class ClientWorld implements WorldView{
 		$xMax = (int) floor($position->x + $radius - 0.000001);
 		$zMax = (int) floor($position->z + $radius - 0.000001);
 		$support = false;
+		$liquid = null;
 		for($x = (int) floor($position->x - $radius); $x <= $xMax; ++$x){
 			for($z = (int) floor($position->z - $radius); $z <= $zMax; ++$z){
-				$block = $this->getBlockAt($x, $base - 1, $z);
-				if($block === null || $block->hazard || $block->terrain >= 2){
+				//the surface of a liquid can be slightly below the block boundary
+				$bottom = $base;
+				if($base < $nearest && $position->y >= $nearest - 0.12 && $this->getBlockAt($x, $base, $z)?->liquid){
+					$bottom = $nearest;
+				}
+				$block = $this->getBlockAt($x, $bottom - 1, $z);
+				if($block === null || (!$block->liquid && ($block->hazard || $block->terrain >= 2))){
 					return null;
 				}
-				for($y = $base; $y <= $top; ++$y){
+				if($liquid !== null && $liquid !== $block->liquid){
+					return null;
+				}
+				$liquid = $block->liquid;
+				for($y = $bottom; $y <= $top; ++$y){
 					$body = $this->getBlockAt($x, $y, $z);
-					if($body === null || $body->solid || $body->hazard || $body->terrain >= 2){
+					if($body === null || ($liquid && !$body->air) || $body->solid || $body->hazard || $body->terrain >= 2){
 						return null;
 					}
 				}
