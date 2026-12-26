@@ -18,9 +18,12 @@ use cairn\movement\velocity\VelocityTracker;
 use cairn\network\LatencyTracker;
 use cairn\network\TransactionQueue;
 use cairn\plugin\CairnConfig;
+use pocketmine\math\Vector3;
 use pocketmine\world\Position;
 
 final class PlayerSession{
+	private const ACTOR_RADIUS = 24.0;
+
 	private CairnConfig $config;
 	private TransactionQueue $transactions;
 	private MovementHistory $movements;
@@ -56,7 +59,14 @@ final class PlayerSession{
 	/** @var array<string, ViolationTracker> */
 	private array $violations = [];
 
-	public function __construct(CairnConfig $config, Position $position, int $nowNs, bool $grounded, private LatencyTracker $latency = new LatencyTracker()){
+	public function __construct(
+		CairnConfig $config,
+		Position $position,
+		int $nowNs,
+		bool $grounded,
+		public readonly int $actorId,
+		private LatencyTracker $latency = new LatencyTracker()
+	){
 		$this->transactions = $this->latency->getTransactions();
 		$this->reconfigure($config);
 		$this->reset($position, $nowNs, $grounded);
@@ -136,6 +146,11 @@ final class PlayerSession{
 
 	public function getTransactions() : TransactionQueue{
 		return $this->transactions;
+	}
+
+	public function recordActor(int $id, Vector3 $position) : bool{
+		$nearby = $this->position->distanceSquared($position) <= self::ACTOR_RADIUS ** 2;
+		return $this->transactions->recordActor($id, $nearby ? $position : null);
 	}
 
 	public function isNearby(float $x, float $y, float $z, float $radius) : bool{

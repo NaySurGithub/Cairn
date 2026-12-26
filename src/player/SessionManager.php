@@ -22,7 +22,7 @@ final class SessionManager{
 		//spread the second probe over two ticks when players join together
 		$this->stagger = !$this->stagger;
 		return $this->sessions[$player] = new PlayerSession(
-			$this->config, $player->getPosition(), hrtime(true), $player->isOnGround(), new LatencyTracker($this->stagger)
+			$this->config, $player->getPosition(), hrtime(true), $player->isOnGround(), $player->getId(), new LatencyTracker($this->stagger)
 		);
 	}
 

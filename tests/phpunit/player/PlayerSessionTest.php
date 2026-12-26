@@ -16,7 +16,7 @@ use pocketmine\world\World;
 
 final class PlayerSessionTest extends TestCase{
 	private function makeSession() : PlayerSession{
-		return new PlayerSession(CairnConfig::fromArray(Environment::settings()), new Position(0, 64, 0, null), 0, true);
+		return new PlayerSession(CairnConfig::fromArray(Environment::settings()), new Position(0, 64, 0, null), 0, true, 1);
 	}
 
 	public function testHistoryWrapAndSetback() : void{

@@ -51,7 +51,7 @@ final class TransactionBatch{
 		$this->actors[$id] = $position;
 		if($position === null){
 			$this->invalidateActor($id);
-		}elseif($previous !== null && !$previous->equals($position)){
+		}elseif($previous !== null && ($previous->x != $position->x || $previous->y != $position->y || $previous->z != $position->z)){
 			//a probe can cover multiple movement packets for the same actor
 			if(++$this->samples <= 192){
 				$this->previous[$id][] = $previous;

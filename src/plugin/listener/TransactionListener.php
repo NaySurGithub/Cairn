@@ -43,7 +43,6 @@ use function hrtime;
 
 final class TransactionListener implements Listener{
 	private const BLOCK_RADIUS = 12.0;
-	private const ACTOR_RADIUS = 24.0;
 
 	public function __construct(
 		private SessionManager $sessions,
@@ -88,9 +87,8 @@ final class TransactionListener implements Listener{
 				if($player === null || ($session = $this->sessions->get($player)) === null){
 					continue;
 				}
-				if($position !== null && $packet->actorRuntimeId !== $player->getId()){
-					$nearby = $session->isNearby($position->x, $position->y, $position->z, self::ACTOR_RADIUS);
-					if($session->getTransactions()->recordActor($packet->actorRuntimeId, $nearby ? $position : null)){
+				if($position !== null && $packet->actorRuntimeId !== $session->actorId){
+					if($session->recordActor($packet->actorRuntimeId, $position)){
 						$this->task->schedule($target, $session->getLatency());
 					}
 					continue;
@@ -105,7 +103,7 @@ final class TransactionListener implements Listener{
 					}
 					$session->getTransactions()->changes()->correction = $position;
 				}else{
-					$this->record($session, $player->getId(), $packet, $nowNs);
+					$this->record($session, $packet, $nowNs);
 				}
 				if($session->getTransactions()->hasChanges()){
 					$this->task->schedule($target, $session->getLatency());
@@ -117,16 +115,15 @@ final class TransactionListener implements Listener{
 		}
 	}
 
-	private function recordPosition(PlayerSession $session, int $selfId, int $id, Vector3 $position, int $nowNs) : void{
+	private function recordPosition(PlayerSession $session, int $id, Vector3 $position, int $nowNs) : void{
 		$queue = $session->getTransactions();
-		if($id === $selfId){
+		if($id === $session->actorId){
 			$session->resetCombat();
 			$session->getVelocityChecks()?->discard();
 			$session->getMovementChecks()?->synchronize($nowNs);
 			$queue->changes()->correction = $position;
 		}else{
-			$nearby = $session->isNearby($position->x, $position->y, $position->z, self::ACTOR_RADIUS);
-			$queue->recordActor($id, $nearby ? $position : null);
+			$session->recordActor($id, $position);
 		}
 	}
 
@@ -139,10 +136,10 @@ final class TransactionListener implements Listener{
 		}
 	}
 
-	private function record(PlayerSession $session, int $selfId, ClientboundPacket $packet, int $nowNs) : void{
+	private function record(PlayerSession $session, ClientboundPacket $packet, int $nowNs) : void{
 		$queue = $session->getTransactions();
 		if($packet instanceof SetActorDataPacket){
-			if($packet->actorRuntimeId === $selfId){
+			if($packet->actorRuntimeId === $session->actorId){
 				$session->getReach()?->reset();
 			}elseif($queue->getSentActor($packet->actorRuntimeId) !== null){
 				$queue->changes()->invalidateActor($packet->actorRuntimeId);
@@ -156,21 +153,21 @@ final class TransactionListener implements Listener{
 			);
 		}elseif($packet instanceof CameraAimAssistPacket){
 			$session->setCameraAssist($packet->getActionType() === CameraAimAssistActionType::SET);
-		}elseif($packet instanceof MovementEffectPacket && $packet->getActorRuntimeId() === $selfId){
+		}elseif($packet instanceof MovementEffectPacket && $packet->getActorRuntimeId() === $session->actorId){
 			$session->getVelocityChecks()?->discard();
 			$session->getMovementChecks()?->boost($nowNs, $packet->getDuration());
-		}elseif($packet instanceof UpdateAbilitiesPacket && $packet->getData()->getTargetActorUniqueId() === $selfId){
+		}elseif($packet instanceof UpdateAbilitiesPacket && $packet->getData()->getTargetActorUniqueId() === $session->actorId){
 			$session->getVelocityChecks()?->discard();
 			$session->getMovementChecks()?->synchronize($nowNs);
 		}elseif($packet instanceof SetActorMotionPacket){
-			if($packet->actorRuntimeId === $selfId){
+			if($packet->actorRuntimeId === $session->actorId){
 				$session->getMovementChecks()?->recordMotion($packet->motion, $nowNs);
 				$motion = clone $packet->motion;
 				$queue->changes()->motion = $motion;
 				$session->getVelocityChecks()?->sent($motion, $session->getInputSequence(), $nowNs);
 			}
 		}elseif($packet instanceof MobEffectPacket){
-			if($packet->actorRuntimeId === $selfId && $packet->effectId >= 0 && $packet->effectId <= 255){
+			if($packet->actorRuntimeId === $session->actorId && $packet->effectId >= 0 && $packet->effectId <= 255){
 				if($packet->effectId === EffectIds::LEVITATION || $packet->effectId === EffectIds::JUMP_BOOST ||
 					$packet->effectId === EffectIds::SLOW_FALLING || $packet->effectId === EffectIds::SPEED){
 					$session->getVelocityChecks()?->discard();
@@ -182,7 +179,7 @@ final class TransactionListener implements Listener{
 				];
 			}
 		}elseif($packet instanceof UpdateAttributesPacket){
-			if($packet->actorRuntimeId === $selfId){
+			if($packet->actorRuntimeId === $session->actorId){
 				foreach($packet->entries as $entry){
 					$id = $entry->getId();
 					if($id === Attribute::MOVEMENT_SPEED || $id === Attribute::UNDERWATER_MOVEMENT || $id === Attribute::LAVA_MOVEMENT){
@@ -190,7 +187,7 @@ final class TransactionListener implements Listener{
 					}
 				}
 			}
-		}elseif($packet instanceof StartGamePacket && $packet->actorRuntimeId === $selfId){
+		}elseif($packet instanceof StartGamePacket && $packet->actorRuntimeId === $session->actorId){
 			$session->getVelocityChecks()?->discard();
 			$session->getMovementChecks()?->synchronize($nowNs);
 			$queue->changes()->gameMode = $packet->playerGamemode;
@@ -198,7 +195,7 @@ final class TransactionListener implements Listener{
 			$session->getVelocityChecks()?->discard();
 			$session->getMovementChecks()?->synchronize($nowNs);
 			$queue->changes()->gameMode = $packet->gamemode;
-		}elseif($packet instanceof UpdatePlayerGameTypePacket && $packet->getPlayerActorUniqueId() === $selfId){
+		}elseif($packet instanceof UpdatePlayerGameTypePacket && $packet->getPlayerActorUniqueId() === $session->actorId){
 			$session->getVelocityChecks()?->discard();
 			$session->getMovementChecks()?->synchronize($nowNs);
 			$queue->changes()->gameMode = $packet->getGameMode();
@@ -211,7 +208,7 @@ final class TransactionListener implements Listener{
 			$y = $packet->yPos ?? $base?->y;
 			$z = $packet->zPos ?? $base?->z;
 			if($x !== null && $y !== null && $z !== null){
-				$this->recordPosition($session, $selfId, $packet->actorRuntimeId, new Vector3($x, $y, $z), $nowNs);
+				$this->recordPosition($session, $packet->actorRuntimeId, new Vector3($x, $y, $z), $nowNs);
 			}
 		}elseif($packet instanceof RemoveActorPacket){
 			$queue->recordActor($packet->actorUniqueId, null);

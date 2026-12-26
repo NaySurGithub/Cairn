@@ -79,16 +79,16 @@ final class TransactionQueue{
 
 	/** Returns whether this started a new batch. */
 	public function recordActor(int $id, ?Vector3 $position) : bool{
-		if($position === null && !isset($this->sentActors[$id])){
+		$previous = $this->sentActors[$id] ?? null;
+		if($position === null && $previous === null){
 			return false;
 		}
 		$first = $this->staged === null;
 		$batch = $this->staged ??= new TransactionBatch();
-		$previous = $this->sentActors[$id] ?? null;
 		if($position === null){
 			unset($this->sentActors[$id]);
 		}else{
-			if(count($this->sentActors) >= 64 && !isset($this->sentActors[$id])){
+			if($previous === null && count($this->sentActors) >= 64){
 				$oldest = array_key_first($this->sentActors);
 				unset($this->sentActors[$oldest]);
 				$batch->setActor($oldest, null);
