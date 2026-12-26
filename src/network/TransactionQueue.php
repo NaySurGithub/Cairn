@@ -7,6 +7,7 @@ namespace cairn\network;
 use cairn\state\EffectIds;
 use pocketmine\math\AxisAlignedBB;
 use pocketmine\math\Vector3;
+use function array_intersect_key;
 use function array_key_first;
 use function array_key_last;
 use function array_reverse;
@@ -21,6 +22,8 @@ final class TransactionQueue{
 	private ?TransactionBatch $staged = null;
 	/** @var array<int, TransactionBatch> server send time of the following probe => changes */
 	private array $pending = [];
+	/** @var array<int, TransactionBatch> pending and recent terrain changes, indexed by send time */
+	private array $terrain = [];
 	private ?int $fallStateNs = null;
 	private ?int $playerStateNs = null;
 	private readonly AcknowledgedState $confirmed;
@@ -70,18 +73,17 @@ final class TransactionQueue{
 	}
 
 	public function hasUnsettledBlock(int $x, int $y, int $z, int $nowNs, int $historyNs = 200_000_000) : bool{
+		if($this->terrain === [] && ($this->staged === null || (!$this->staged->clearBlocks && $this->staged->blocks === []))){
+			return false;
+		}
 		$key = "$x:$y:$z:0";
 		$liquid = "$x:$y:$z:1";
 		if(isset($this->staged->blocks[$key]) || isset($this->staged->blocks[$liquid]) || $this->staged?->clearBlocks){
 			return true;
 		}
-		foreach($this->pending as $batch){
-			if($batch->clearBlocks || isset($batch->blocks[$key]) || isset($batch->blocks[$liquid])){
-				return true;
-			}
-		}
-		foreach($this->recent as $batch){
-			if($nowNs - $batch->acknowledgedNs <= $historyNs && ($batch->clearBlocks || isset($batch->blocks[$key]) || isset($batch->blocks[$liquid]))){
+		foreach($this->terrain as $batch){
+			if((!isset($batch->acknowledgedNs) || $nowNs - $batch->acknowledgedNs <= $historyNs) &&
+				($batch->clearBlocks || isset($batch->blocks[$key]) || isset($batch->blocks[$liquid]))){
 				return true;
 			}
 		}
@@ -107,13 +109,9 @@ final class TransactionQueue{
 		if($this->staged !== null && self::affectsSection($this->staged, $key)){
 			return true;
 		}
-		foreach($this->pending as $batch){
-			if(self::affectsSection($batch, $key)){
-				return true;
-			}
-		}
-		foreach($this->recent as $batch){
-			if($nowNs - $batch->acknowledgedNs <= 200_000_000 && self::affectsSection($batch, $key)){
+		foreach($this->terrain as $batch){
+			if((!isset($batch->acknowledgedNs) || $nowNs - $batch->acknowledgedNs <= 200_000_000) &&
+				self::affectsSection($batch, $key)){
 				return true;
 			}
 		}
@@ -256,6 +254,9 @@ final class TransactionQueue{
 	public function seal(int $sentNs) : void{
 		if($this->staged !== null){
 			$this->pending[$sentNs] = $this->staged;
+			if($this->staged->affectsTerrain()){
+				$this->terrain[$sentNs] = $this->staged;
+			}
 			$this->indexPlayerState($this->staged, $sentNs);
 			$this->staged = null;
 		}
@@ -263,17 +264,18 @@ final class TransactionQueue{
 
 	public function expire(int $nowNs) : void{
 		while(($key = array_key_first($this->recent)) !== null && $nowNs - $this->recent[$key]->acknowledgedNs > self::HISTORY_NS){
-			unset($this->recent[$key]);
+			unset($this->recent[$key], $this->terrain[$key]);
 		}
 		$lost = false;
 		while(($time = array_key_first($this->pending)) !== null && $nowNs - $time >= LatencyTracker::TIMEOUT_NS){
-			unset($this->pending[$time]);
+			unset($this->pending[$time], $this->terrain[$time]);
 			++$this->expired;
 			$lost = true;
 		}
 		if($lost){
 			//the previous state is no longer reliable after a gap
 			$this->recent = [];
+			$this->terrain = array_intersect_key($this->terrain, $this->pending);
 			$this->pendingBounds = null;
 			$this->confirmed->clear();
 		}
@@ -293,7 +295,7 @@ final class TransactionQueue{
 	}
 
 	public function reset(bool $full) : void{
-		$this->sentActors = $this->recent = $this->actorIds = [];
+		$this->sentActors = $this->recent = $this->actorIds = $this->terrain = [];
 		$this->pendingBounds = null;
 		$this->fallStateNs = $this->playerStateNs = null;
 		if($full){

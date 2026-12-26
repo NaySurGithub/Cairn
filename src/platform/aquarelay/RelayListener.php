@@ -164,10 +164,13 @@ final class RelayListener implements Listener{
 			$core = $context->core;
 			$latency = $core->getLatency();
 			$start = $this->profiler->isEnabled() ? hrtime(true) : null;
-			$latency->probe(static function(int $id) use ($connection) : bool{
+			$id = $latency->beginProbe($nowNs);
+			if($id !== null){
 				$connection->sendDataPacket(NetworkStackLatencyPacket::request($id));
-				return $connection->isConnected();
-			}, $nowNs);
+				if(!$connection->isConnected()){
+					$latency->discardProbe($id);
+				}
+			}
 			if($start !== null){
 				$this->profiler->record("transaction-send", hrtime(true) - $start);
 			}
@@ -253,7 +256,11 @@ final class RelayListener implements Listener{
 		if($move !== false){
 			$core = $context->core;
 			$profile = $this->profiler->isEnabled();
-			$time = $profile || $move[0] === $core->actorId ? hrtime(true) : 0;
+			if(!$profile && $move[0] !== $core->actorId){
+				$core->recordActor($move[0], $move[1]);
+				return;
+			}
+			$time = hrtime(true);
 			$this->transactions->recordPosition($core, $move[0], $move[1], $time);
 			if($profile){
 				$this->profiler->record("transaction-collect", hrtime(true) - $time);

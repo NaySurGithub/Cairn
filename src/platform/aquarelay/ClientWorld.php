@@ -20,7 +20,7 @@ final class ClientWorld implements WorldView{
 	/** @var array<string, BlockSection|null> */
 	private array $frameSections = [];
 
-	/** @var array{int, int, float|int, float|int, float|int, bool}|null */
+	/** @var array{int, int, float|int, float|int, float|int, float, bool}|null */
 	private ?array $lastSupport = null;
 
 	public function __construct(private TransactionQueue $queue, private ?BlockPalette $palette){}
@@ -92,8 +92,8 @@ final class ClientWorld implements WorldView{
 		$confirmed = $this->queue->getConfirmed()->terrainRevision();
 		$previous = $this->lastSupport;
 		if($previous !== null && $previous[0] === $wire && $previous[1] === $confirmed &&
-			$previous[2] === $position->x && $previous[3] === $position->y && $previous[4] === $position->z){
-			return $previous[5];
+			$previous[2] === $position->x && $previous[3] === $position->y && $previous[4] === $position->z && $previous[5] === $width){
+			return $previous[6];
 		}
 		if(!$this->isInLoadedTerrain($position)){
 			return null;
@@ -121,7 +121,7 @@ final class ClientWorld implements WorldView{
 				$support = $support || ($aligned && $block->solid);
 			}
 		}
-		$this->lastSupport = [$wire, $confirmed, $position->x, $position->y, $position->z, $support];
+		$this->lastSupport = [$wire, $confirmed, $position->x, $position->y, $position->z, $width, $support];
 		return $support;
 	}
 

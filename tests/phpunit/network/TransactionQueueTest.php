@@ -99,6 +99,29 @@ final class TransactionQueueTest extends TestCase{
 		self::assertSame(1, $queue->getPendingCount());
 	}
 
+	public function testTerrainIndexAcrossMixedBatchesAndResets() : void{
+		$queue = $this->latency->getTransactions();
+		$queue->recordActor(1, new Vector3(1, 2, 3));
+		$this->probe(0);
+		$queue->changes()->setSection(1, 4, 0, null);
+		$queue->changes()->setBlock(1, 64, 0, 1, 2);
+		$this->probe(100_000_000);
+		$queue->recordActor(1, new Vector3(1, 3, 3));
+		$id = $this->probe(200_000_000);
+		self::assertTrue($queue->hasUnsettledSection("1:4:0", 2_000_000_000));
+		self::assertTrue($queue->hasUnsettledBlock(1, 64, 0, 2_000_000_000));
+		self::assertTrue($this->latency->acknowledge($id, 2_200_000_000));
+		self::assertTrue($queue->hasUnsettledSection("1:4:0", 2_400_000_000));
+		self::assertFalse($queue->hasUnsettledSection("1:4:0", 2_400_000_001));
+		self::assertFalse($queue->hasUnsettledBlock(1, 64, 0, 2_400_000_001));
+		$queue->changes()->clearBlocks = true;
+		$this->probe(2_500_000_000);
+		self::assertTrue($queue->hasUnsettledSection("2:4:0", 2_500_000_000));
+		$queue->reset(false);
+		self::assertFalse($queue->hasUnsettledSection("2:4:0", 2_500_000_000));
+		self::assertFalse($queue->hasUnsettledBlock(1, 64, 0, 2_500_000_000, 1_000_000_000));
+	}
+
 	public function testOrderedRepliesAndUnsealedChanges() : void{
 		$queue = $this->latency->getTransactions();
 		$early = $this->probe(0);

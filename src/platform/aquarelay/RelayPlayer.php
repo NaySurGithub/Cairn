@@ -26,6 +26,9 @@ final class RelayPlayer implements PlayerView{
 	private ?Input $input = null;
 	private Position $position;
 	private bool $onGround = false;
+	private int $revision = -1;
+	private bool $pose = false;
+	private bool $movement = false;
 
 	public function __construct(
 		private Player $player,
@@ -41,6 +44,7 @@ final class RelayPlayer implements PlayerView{
 		$this->world->close();
 		$this->world = $world;
 		$this->input = null;
+		$this->revision = -1;
 		$this->onGround = false;
 		$this->position = new Position($point->x, $point->y - self::STANDING_OFFSET, $point->z, $world);
 	}
@@ -59,29 +63,40 @@ final class RelayPlayer implements PlayerView{
 		if(!$measureSupport){
 			return null;
 		}
-		$support = $this->world->standingSupport($this->position, $this->getSize()->getWidth());
+		$support = $this->world->standingSupport($this->position, (float) $this->state->playerState("width"));
 		$this->onGround = $support ?? false;
 		return $support;
 	}
 
 	public function hasPose() : bool{
+		if($this->input === null){
+			return false;
+		}
+		$revision = $this->state->playerRevision();
+		if($this->revision === $revision){
+			return $this->pose;
+		}
+		//all pose and movement flags below come from the same acknowledged snapshot
+		$this->revision = $revision;
 		$width = $this->state->playerState("width");
 		$height = $this->state->playerState("height");
-		return $this->input !== null && $this->state->playerState("flags") !== null &&
+		$this->pose = $this->state->playerState("flags") !== null &&
 			$this->state->playerState("flags2") !== null && is_float($width) && abs($width - 0.6) < 0.01 &&
 			is_float($height) && abs($height - 1.8) < 0.01 && !$this->flag(Flags::SNEAKING) &&
 			!$this->flag(Flags::CRAWLING) && !$this->flag(Flags::SWIMMING) && !$this->flag(Flags::GLIDING) &&
 			!$this->isRiding() && !$this->isSleeping();
-	}
-
-	public function hasMovementState() : bool{
 		$health = $this->state->playerState("health");
 		$speed = $this->state->getAttribute(Attribute::MOVEMENT_SPEED);
-		return $this->hasPose() && is_float($health) && is_finite($health) && $health > 0 &&
+		$this->movement = $this->pose && is_float($health) && is_finite($health) && $health > 0 &&
 			is_float($speed) && is_finite($speed) && $speed > 0 && $this->state->playerState("flight") === false &&
 			$this->state->playerState("flying") === false && $this->state->playerState("noclip") === false &&
 			$this->state->playerState("invulnerable") === false && $this->hasGravity() && $this->hasBlockCollision() &&
 			($this->state->getGameMode() === GameMode::SURVIVAL || $this->state->getGameMode() === GameMode::ADVENTURE);
+		return $this->pose;
+	}
+
+	public function hasMovementState() : bool{
+		return $this->hasPose() && $this->movement;
 	}
 
 	public function knowsMode() : bool{

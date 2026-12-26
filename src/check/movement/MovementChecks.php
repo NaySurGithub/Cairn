@@ -231,7 +231,7 @@ final class MovementChecks{
 			}
 		}
 		//the input reflecting an effect can arrive a round trip after we sent it
-		$effectNs = $nowNs - ($latency->getRttNs($nowNs) ?? 0) - $latency->getJitterAllowanceNs($nowNs);
+		$effectNs = $state->hasEffects() ? $nowNs - ($latency->getRttNs($nowNs) ?? 0) - $latency->getJitterAllowanceNs($nowNs) : $nowNs;
 		$speed = false;
 		//the landing segment still includes air travel. allow two more inputs for momentum
 		if($grounded && !$wasGrounded){

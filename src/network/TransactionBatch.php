@@ -171,6 +171,11 @@ final class TransactionBatch{
 		$this->sectionBlocks[$section][$key] = $runtimeId;
 	}
 
+	public function affectsTerrain() : bool{
+		return $this->blocks !== [] || $this->sections !== [] || $this->sectionBlocks !== [] ||
+			$this->clearBlocks || $this->clearSections || $this->chunkBounds !== null;
+	}
+
 	public function affectsPlayerState() : bool{
 		return $this->motion !== null || $this->correction !== null || $this->hasPersistentChanges();
 	}

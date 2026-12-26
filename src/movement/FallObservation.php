@@ -67,7 +67,13 @@ final class FallObservation{
 
 	/** @return array{string, string, ?float}|null */
 	public function input(PlayerView $player, LatencyTracker $latency, Input $input, int $nowNs, bool $eligible) : ?array{
-		if($eligible && $this->pending !== null && $this->pending[0]->position->y === $input->position->y &&
+		if(!$eligible || $nowNs < $this->exemptUntil){
+			if($this->pending !== null || $this->previous !== null){
+				$this->reset();
+			}
+			return null;
+		}
+		if($this->pending !== null && $this->pending[0]->position->y === $input->position->y &&
 			$input->tick - $this->pending[0]->tick === 1){
 			if(++$this->levelInputs >= 5){
 				if($this->levelInputs === 5){
@@ -87,7 +93,7 @@ final class FallObservation{
 		$state = $queue->getConfirmed();
 		$effectNs = $nowNs - ($latency->getRttNs($nowNs) ?? 0) - $latency->getJitterAllowanceNs($nowNs);
 		$mode = $state->getGameMode();
-		if(!$eligible || $nowNs < $this->exemptUntil || $queue->hasUnsettledFallState() ||
+		if($queue->hasUnsettledFallState() ||
 			$mode === GameMode::CREATIVE || $mode === GameMode::SPECTATOR || $mode === GameMode::CREATIVE_VIEWER ||
 			$mode === GameMode::SURVIVAL_VIEWER || $state->getEffectAmplifier(EffectIds::LEVITATION, $effectNs) !== null ||
 			$state->getEffectAmplifier(EffectIds::SLOW_FALLING, $effectNs) !== null ||

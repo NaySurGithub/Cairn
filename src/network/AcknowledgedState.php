@@ -40,6 +40,11 @@ final class AcknowledgedState{
 	private array $playerState = [];
 
 	private int $terrainRevision = 0;
+	private int $playerRevision = 0;
+
+	public function playerRevision() : int{
+		return $this->playerRevision;
+	}
 
 	public function terrainRevision() : int{
 		return $this->terrainRevision;
@@ -54,6 +59,9 @@ final class AcknowledgedState{
 		if($batch->correction !== null){
 			$this->correction = $batch->correction;
 			$this->correctionSentNs = $sentNs;
+		}
+		if($batch->gameMode !== null || $batch->attributes !== [] || $batch->playerState !== []){
+			++$this->playerRevision;
 		}
 		if($batch->gameMode !== null){
 			$this->gameMode = $batch->gameMode;
@@ -83,6 +91,24 @@ final class AcknowledgedState{
 			$oldest = array_key_first($this->actors);
 			unset($this->actors[$oldest], $this->actorTimes[$oldest], $this->actorSizes[$oldest]);
 		}
+		if($batch->affectsTerrain()){
+			$this->applyTerrain($batch);
+		}
+		foreach($batch->actorSizes as $id => $size){
+			if(isset($this->actors[$id])){
+				$previous = $this->actorSizes[$id] ?? ["width" => null, "height" => null];
+				$this->actorSizes[$id] = [
+					"width" => $size["width"] ?? $previous["width"],
+					"height" => $size["height"] ?? $previous["height"]
+				];
+			}
+		}
+		if($batch->playerState !== []){
+			$this->playerState = $batch->playerState + $this->playerState;
+		}
+	}
+
+	private function applyTerrain(TransactionBatch $batch) : void{
 		if($batch->clearBlocks){
 			$this->blocks = [];
 		}
@@ -126,21 +152,12 @@ final class AcknowledgedState{
 			$key = array_key_first($this->sections);
 			unset($this->sections[$key], $this->sectionBlocks[$key]);
 		}
-		foreach($batch->actorSizes as $id => $size){
-			if(isset($this->actors[$id])){
-				$previous = $this->actorSizes[$id] ?? ["width" => null, "height" => null];
-				$this->actorSizes[$id] = [
-					"width" => $size["width"] ?? $previous["width"],
-					"height" => $size["height"] ?? $previous["height"]
-				];
-			}
-		}
-		$this->playerState = $batch->playerState + $this->playerState;
 	}
 
 	/** @internal */
 	public function clear() : void{
 		$this->clearSpatialChanges();
+		++$this->playerRevision;
 		$this->gameMode = null;
 		$this->effects = $this->attributes = $this->playerState = [];
 	}
@@ -177,6 +194,10 @@ final class AcknowledgedState{
 
 	public function getGameMode() : ?int{
 		return $this->gameMode;
+	}
+
+	public function hasEffects() : bool{
+		return $this->effects !== [];
 	}
 
 	public function getEffectAmplifier(int $effectId, int $nowNs) : ?int{
