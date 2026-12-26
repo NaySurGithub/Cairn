@@ -109,6 +109,10 @@ final class NoFallCheck{
 			$this->clearDescent();
 			return false;
 		}
+		if($last->terrain === FallTerrain::NEAR_CONTACT && $movement->terrain === FallTerrain::CLEAR){
+			//a passing ledge may have interrupted the fall even if no frame showed support
+			$this->clearDescent();
+		}
 		$this->startY ??= $last->feetY;
 		if($movement->verticalCollision === true && $movement->terrain === FallTerrain::CLEAR &&
 			$last->terrain === FallTerrain::CLEAR && -$dy >= max(self::MIN_CLAIM_STEP, 2.0 * $tolerance)){
