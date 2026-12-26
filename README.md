@@ -223,6 +223,11 @@ eight viewers per movement and replies delayed by 40 ticks. Timings include
 the simulated events and plugin handlers. They exclude transport, packet
 encoding, terrain and physics.
 
+The target for 100 players is 2.5 ms at p99, or 5% of a 50 ms tick. Run
+`composer benchmark -- --realtime --100` to measure this load alone. The
+accelerated loop uses wall time for probes, so it processes fewer ACKs per
+tick. Compare results on the same hardware with the same PHP settings.
+
 Run `php tests/benchmarks/reach.php` to time Reach A with 100 inputs and 50
 attacks per tick at a simulated two-second round trip. The timer excludes
 building the transaction history, event dispatch and violation handling.

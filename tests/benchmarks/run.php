@@ -20,6 +20,8 @@ use pocketmine\network\mcpe\protocol\SetActorMotionPacket;
 
 require dirname(__DIR__, 2) . "/vendor/autoload.php";
 
+const TICK_BUDGET_MS = 2.5;
+
 function benchmark(int $count, bool $realtime) : void{
 	$settings = Environment::settings();
 	if(!$realtime){
@@ -38,11 +40,13 @@ function benchmark(int $count, bool $realtime) : void{
 		$clients[] = [$player, new SimulatedConnection($player)];
 	}
 
-	$viewers = [];
-	for($i = 0; $i < $count; ++$i){
+	$participants = [];
+	foreach($clients as $i => [$player, $connection]){
+		$viewers = [];
 		for($j = 1; $j <= 8; ++$j){
-			$viewers[$i][] = $clients[($i + $j) % $count][1];
+			$viewers[] = $clients[($i + $j) % $count][1];
 		}
+		$participants[] = [$player, $connection, $viewers];
 	}
 	$warmup = $realtime ? 60 : 100;
 	$duration = $realtime ? 200 : 1000;
@@ -68,12 +72,12 @@ function benchmark(int $count, bool $realtime) : void{
 			}
 		}
 		unset($replies[$tick]);
-		foreach($clients as $index => [$player, $connection]){
+		foreach($participants as $index => [$player, $connection, $viewers]){
 			(new DataPacketDecodeEvent($connection, $packet->pid(), ""))->call();
 			(new DataPacketReceiveEvent($connection, $packet))->call();
 			(new PlayerMoveEvent($player, $from, $to))->call();
 			$move = MoveActorAbsolutePacket::create($player->getId(), $to, 0, 0, 0, 1);
-			(new DataPacketSendEvent($viewers[$index], [$move]))->call();
+			(new DataPacketSendEvent($viewers, [$move]))->call();
 			if(($tick + $index) % 20 === 0){
 				(new EntityMotionEvent($player, $motion))->call();
 				(new DataPacketSendEvent([$connection], [SetActorMotionPacket::create($player->getId(), $motion, 0)]))->call();
@@ -96,11 +100,15 @@ function benchmark(int $count, bool $realtime) : void{
 	$p99 = $samples[(int) ceil($duration * 0.99) - 1];
 	printf("%3d players   mean %.3f ms   p99 %.3f ms   %.2f%% of 50 ms at p99   %d ACKs\n",
 		$count, array_sum($samples) / $duration, $p99, $p99 * 2, $acknowledged);
+	if($count === 100){
+		printf("100-player p99 budget of %.2f ms (5%%): %s\n", TICK_BUDGET_MS, $p99 <= TICK_BUDGET_MS ? "within budget" : "over budget");
+	}
 }
 
 $realtime = in_array("--realtime", $argv, true);
 echo "Altay events, eight viewers per player, replies after 40 ticks. No transport, physics or terrain.\n";
 echo $realtime ? "20 TPS, 200 samples after warmup.\n" : "Accelerated, 1000 samples after warmup.\n";
-foreach([50, 100, 200] as $count){
+$counts = in_array("--100", $argv, true) ? [100] : [50, 100, 200];
+foreach($counts as $count){
 	benchmark($count, $realtime);
 }
