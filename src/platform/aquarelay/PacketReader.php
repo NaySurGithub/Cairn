@@ -31,11 +31,16 @@ final class PacketReader{
 	//delta, five absent optionals, analogue input, camera orientation and raw movement
 	private const TAIL_BYTES = 12 + 5 + 8 + 12 + 8;
 
+	private static function payload(string $raw, int $packetId) : ?ByteBufferReader{
+		$in = new ByteBufferReader($raw);
+		return VarInt::readUnsignedInt($in) === $packetId ? $in : null;
+	}
+
 	/** @return array{int, Vector3}|null */
 	public static function actorPosition(string $raw) : ?array{
 		try{
-			$in = new ByteBufferReader($raw);
-			if(VarInt::readUnsignedInt($in) !== MoveActorAbsolutePacket::NETWORK_ID){
+			$in = self::payload($raw, MoveActorAbsolutePacket::NETWORK_ID);
+			if($in === null){
 				return null;
 			}
 			$id = VarInt::readUnsignedLong($in);
@@ -66,8 +71,8 @@ final class PacketReader{
 			return null;
 		}
 		try{
-			$in = new ByteBufferReader($raw);
-			if(VarInt::readUnsignedInt($in) !== PlayerAuthInputPacket::NETWORK_ID){
+			$in = self::payload($raw, PlayerAuthInputPacket::NETWORK_ID);
+			if($in === null){
 				return null;
 			}
 			$pitch = LE::readFloat($in);
@@ -76,19 +81,8 @@ final class PacketReader{
 			$x = LE::readFloat($in);
 			$z = LE::readFloat($in);
 			LE::readFloat($in); //head yaw
-			$count = VarInt::readUnsignedInt($in);
-			if($count > Flags::NUMBER_OF_FLAGS){
-				return null;
-			}
-			$flags = 0;
-			for($i = 0; $i < $count; ++$i){
-				$flag = VarInt::readSignedInt($in);
-				if($flag < 0 || $flag >= 64 || ($flags & (1 << $flag)) !== 0){
-					return null;
-				}
-				$flags |= 1 << $flag;
-			}
-			if(($flags & self::TRANSITIONS) !== 0){
+			$flags = self::readFlags($in);
+			if($flags === null || ($flags & self::TRANSITIONS) !== 0){
 				return null;
 			}
 			$mode = VarInt::readUnsignedInt($in);
@@ -108,5 +102,21 @@ final class PacketReader{
 		}catch(DataDecodeException){
 			return null;
 		}
+	}
+
+	private static function readFlags(ByteBufferReader $in) : ?int{
+		$count = VarInt::readUnsignedInt($in);
+		if($count > Flags::NUMBER_OF_FLAGS){
+			return null;
+		}
+		$flags = 0;
+		for($i = 0; $i < $count; ++$i){
+			$flag = VarInt::readSignedInt($in);
+			if($flag < 0 || $flag >= 64 || ($flags & (1 << $flag)) !== 0){
+				return null;
+			}
+			$flags |= 1 << $flag;
+		}
+		return $flags;
 	}
 }

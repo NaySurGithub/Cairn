@@ -207,7 +207,7 @@ final class RelayListener implements Listener{
 			return;
 		}
 		if(($id === LevelChunkPacket::NETWORK_ID || $id === SubChunkPacket::NETWORK_ID || $id === NetworkChunkPublisherUpdatePacket::NETWORK_ID) &&
-			$context?->palette === null){
+			$context->palette === null){
 			return;
 		}
 		$packet = $event->getPacket();
