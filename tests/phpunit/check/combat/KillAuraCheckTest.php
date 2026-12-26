@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace cairn\tests\check\combat;
 
 use cairn\check\combat\KillAuraCheck;
+use cairn\combat\AttackFrame;
 use cairn\network\LatencyTracker;
 use cairn\tests\fixture\SimulatedConnection;
 use cairn\tests\fixture\SimulatedInput;
@@ -49,7 +50,7 @@ final class KillAuraCheckTest extends TestCase{
 		$this->now += 50_000_000;
 		++$this->sequence;
 		$packet = new SimulatedInput($this->sequence, $this->mode, $yaw, $pitch, $eyes ?? $this->player->getEyePos());
-		return $this->check->recordInput($this->sequence, $packet, $this->now);
+		return $this->check->recordInput(AttackFrame::fromPacket($this->sequence, $packet, $this->now));
 	}
 
 	private function attack() : bool{

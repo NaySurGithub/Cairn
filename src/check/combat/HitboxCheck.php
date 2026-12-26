@@ -4,14 +4,13 @@ declare(strict_types=1);
 
 namespace cairn\check\combat;
 
+use cairn\combat\AttackFrame;
 use cairn\combat\TargetBox;
 use cairn\network\LatencyTracker;
-use cairn\utils\Angle;
 use cairn\utils\ViewRay;
 use pocketmine\entity\Living;
 use pocketmine\math\AxisAlignedBB;
 use pocketmine\math\Vector3;
-use pocketmine\network\mcpe\protocol\PlayerAuthInputPacket;
 use pocketmine\network\mcpe\protocol\types\GameMode;
 use pocketmine\network\mcpe\protocol\types\InputMode;
 use pocketmine\network\mcpe\protocol\types\InteractionMode;
@@ -20,22 +19,15 @@ use pocketmine\player\Player;
 final class HitboxCheck{
 	public const NAME = "hitbox-a";
 
-	private const MAX_AGE_NS = 150_000_000;
 	private const MAX_GAP_NS = 2_000_000_000;
 	private const MAX_TURN = 20.0;
 	private const EPSILON = 0.0001;
 
-	private ?Vector3 $input = null;
-	private ?Vector3 $previous = null;
-	private int $sequence = 0;
-	private int $clientTick = 0;
-	private int $inputNs = 0;
-	private int $mode = 0;
-	private int $interaction = -1;
+	private ?AttackFrame $input = null;
+	private ?AttackFrame $previous = null;
 	private float $yaw = 0.0;
 	private float $pitch = 0.0;
 	private float $turn = 0.0;
-	private bool $direct = false;
 	private float $range = 0.0;
 	private ?AxisAlignedBB $pending = null;
 	private ?int $targetId = null;
@@ -56,57 +48,24 @@ final class HitboxCheck{
 		$this->evidence = 0;
 	}
 
-	public function recordInput(int $sequence, PlayerAuthInputPacket $packet, int $nowNs) : bool{
-		$position = $packet->getPosition();
-		$mode = $packet->getInputMode();
-		$interaction = $packet->getInteractionMode();
-		$direct = $mode === InputMode::TOUCHSCREEN && $interaction !== InteractionMode::CROSSHAIR;
-		$yaw = $packet->getYaw();
-		$pitch = $packet->getPitch();
-		if($direct){
-			//a direct tap can land anywhere on screen. a missing interaction ray tells us nothing
-			$rotation = $packet->getInteractRotation();
-			if(($rotation->x === 0.0 && $rotation->y === 0.0) ||
-				(Angle::distance($rotation->y, $yaw) < 0.001 && abs($rotation->x - $pitch) < 0.001)){
-				$this->reset();
-				return false;
-			}
-			$yaw = $rotation->y;
-			$pitch = $rotation->x;
-		}
-		if(!is_finite($position->x) || !is_finite($position->y) || !is_finite($position->z) ||
-			!is_finite($yaw) || !is_finite($pitch) || abs($pitch) > 90.0){
+	public function recordInput(?AttackFrame $frame) : bool{
+		if($frame === null){
 			$this->reset();
 			return false;
 		}
-
 		$failed = false;
-		$turn = 0.0;
-		if($this->input !== null){
-			if($sequence !== $this->sequence + 1 || $packet->getTick() !== $this->clientTick + 1 ||
-				$this->mode !== $mode || $interaction !== $this->interaction || $nowNs - $this->inputNs > self::MAX_AGE_NS ||
-				$this->input->distanceSquared($position) > 2.25){
+		$last = $this->input;
+		if($last !== null){
+			if(!$frame->follows($last)){
 				$this->reset();
-			}else{
-				$turn = hypot(Angle::distance($this->yaw, $yaw), $pitch - $this->pitch);
-				if($this->pending !== null){
-					$failed = $this->confirm($this->pending, $this->input, $position, $turn, $nowNs);
-				}
+			}elseif($this->pending !== null){
+				$failed = $this->confirm($this->pending, $last->position, $frame->position, $frame->turnFrom($last), $frame->timeNs);
+				$this->pending = null;
 			}
 		}
-		$this->pending = null;
 		$this->targetId = null;
 		$this->previous = $this->input;
-		$this->input = $position;
-		$this->yaw = $yaw;
-		$this->pitch = $pitch;
-		$this->sequence = $sequence;
-		$this->clientTick = $packet->getTick();
-		$this->turn = $turn;
-		$this->inputNs = $nowNs;
-		$this->mode = $mode;
-		$this->interaction = $interaction;
-		$this->direct = $direct;
+		$this->input = $frame;
 		return $failed;
 	}
 
@@ -122,15 +81,24 @@ final class HitboxCheck{
 		}
 		$this->targetId = $id;
 		++$this->uncertain;
-		$input = $this->input;
-		$previous = $this->previous;
+		$frame = $this->input;
+		$last = $this->previous;
 		$probe = $latency->getLastConfirmedSendNs($nowNs);
-		if($input === null || $previous === null || $this->turn > self::MAX_TURN || $nowNs - $this->inputNs > self::MAX_AGE_NS ||
+		if($frame === null || $last === null || $nowNs - $frame->timeNs > AttackFrame::MAX_AGE_NS ||
 			$probe === null || $nowNs - $probe > 3_000_000_000 || $latency->getReachWindowNs($nowNs) === null ||
 			$player === $target || $player->isSpectator() || $player->isRiding()){
 			return false;
 		}
 
+		$turn = $frame->turnFrom($last);
+		if($turn > self::MAX_TURN){
+			return false;
+		}
+		$this->turn = $turn;
+		$this->yaw = $frame->yaw;
+		$this->pitch = $frame->pitch;
+		$input = $frame->position;
+		$previous = $last->position;
 		$queue = $latency->getTransactions();
 		$state = $queue->getConfirmed();
 		$mode = $state->getGameMode();
@@ -139,10 +107,10 @@ final class HitboxCheck{
 			($mode !== null && $mode !== GameMode::DEFAULT && ($mode === GameMode::CREATIVE) !== $creative)){
 			return false;
 		}
-		$margin = match($this->mode){
+		$margin = match($frame->mode){
 			InputMode::MOUSE_KEYBOARD => 0.10,
 			InputMode::GAME_PAD => 0.12,
-			InputMode::TOUCHSCREEN => $this->direct ? 0.18 : 0.12,
+			InputMode::TOUCHSCREEN => $frame->interaction === InteractionMode::CROSSHAIR ? 0.12 : 0.18,
 			default => null
 		};
 		$eyes = $player->getEyePos();

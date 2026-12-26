@@ -12,6 +12,7 @@ use cairn\check\movement\FlyCheck;
 use cairn\check\movement\SpeedCheck;
 use cairn\check\movement\VelocityAxisCheck;
 use cairn\check\network\InputRateCheck;
+use cairn\combat\AttackFrame;
 use cairn\player\SessionManager;
 use cairn\player\ViolationHandler;
 use cairn\utils\Profiler;
@@ -153,12 +154,13 @@ final class PacketListener implements Listener{
 		}
 		$session->getAutoClicker()?->recordInput($sequence, $packet->getInputMode(), $nowNs);
 		$aura = $session->getKillAura();
-		if($aura !== null && $aura->recordInput($sequence, $packet, $nowNs)){
+		$hitbox = $session->getHitbox();
+		$frame = $aura !== null || $hitbox !== null ? AttackFrame::fromPacket($sequence, $packet, $nowNs) : null;
+		if($aura !== null && $aura->recordInput($frame)){
 			//the attack was on the previous frame. never cancel the movement confirming it
 			$this->violations->handle($player, $session, KillAuraCheck::NAME, $this->sessions->getConfig()->killAura, $nowNs, $aura->getMeasurement());
 		}
-		$hitbox = $session->getHitbox();
-		if($hitbox !== null && $hitbox->recordInput($sequence, $packet, $nowNs)){
+		if($hitbox !== null && $hitbox->recordInput($frame?->forHitbox($packet))){
 			$this->violations->handle($player, $session, HitboxCheck::NAME, $this->sessions->getConfig()->hitbox, $nowNs, $hitbox->getMeasurement());
 		}
 		$session->getReach()?->recordInput($sequence, $packet->getInputMode(), $packet->getYaw(), $packet->getPitch(), $packet->getPosition(), $nowNs, $packet->getInteractionMode());

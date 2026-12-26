@@ -4,13 +4,12 @@ declare(strict_types=1);
 
 namespace cairn\check\combat;
 
+use cairn\combat\AttackFrame;
 use cairn\combat\TargetBox;
 use cairn\network\LatencyTracker;
-use cairn\utils\Angle;
 use pocketmine\entity\Living;
 use pocketmine\math\AxisAlignedBB;
 use pocketmine\math\Vector3;
-use pocketmine\network\mcpe\protocol\PlayerAuthInputPacket;
 use pocketmine\network\mcpe\protocol\types\GameMode;
 use pocketmine\network\mcpe\protocol\types\InputMode;
 use pocketmine\network\mcpe\protocol\types\InteractionMode;
@@ -32,18 +31,12 @@ use function sprintf;
 final class KillAuraCheck{
 	public const NAME = "kill-aura-a";
 
-	private const MAX_INPUT_AGE_NS = 150_000_000;
 	private const MAX_ATTACK_GAP_NS = 2_000_000_000;
 	private const REQUIRED_HITS = 4;
 	private const MAX_TURN = 30.0;
 
-	private ?Vector3 $input = null;
-	private ?Vector3 $previous = null;
-	private int $sequence = 0;
-	private int $clientTick = 0;
-	private int $inputNs = 0;
-	private int $mode = 0;
-	private int $interaction = -1;
+	private ?AttackFrame $input = null;
+	private ?AttackFrame $previous = null;
 	private float $yaw = 0.0;
 	private float $pitch = 0.0;
 	private float $turn = 0.0;
@@ -74,51 +67,30 @@ final class KillAuraCheck{
 		$this->multiEvidence = $this->evidence = 0;
 	}
 
-	public function recordInput(int $sequence, PlayerAuthInputPacket $packet, int $nowNs) : bool{
-		$position = $packet->getPosition();
-		$yaw = $packet->getYaw();
-		$pitch = $packet->getPitch();
-		$mode = $packet->getInputMode();
-		$interaction = $packet->getInteractionMode();
-		$tick = $packet->getTick();
-		if(!is_finite($position->x) || !is_finite($position->y) || !is_finite($position->z) ||
-			!is_finite($yaw) || !is_finite($pitch) || abs($pitch) > 90.0){
+	public function recordInput(?AttackFrame $frame) : bool{
+		if($frame === null){
 			$this->reset();
 			return false;
 		}
-
-		if($this->evidence !== 0 && $nowNs - $this->lastEvidenceNs > self::MAX_ATTACK_GAP_NS){
+		if($this->evidence !== 0 && $frame->timeNs - $this->lastEvidenceNs > self::MAX_ATTACK_GAP_NS){
 			$this->evidence = $this->multiEvidence = 0;
 		}
 		$failed = false;
-		$turn = 0.0;
-		if($this->input !== null){
-			if($sequence !== $this->sequence + 1 || $tick !== $this->clientTick + 1 || $mode !== $this->mode ||
-				$interaction !== $this->interaction || $nowNs - $this->inputNs > self::MAX_INPUT_AGE_NS ||
-				$this->input->distanceSquared($position) > 2.25){
+		$last = $this->input;
+		if($last !== null){
+			if(!$frame->follows($last)){
 				$this->reset();
-			}else{
-				$turn = hypot(Angle::distance($yaw, $this->yaw), $pitch - $this->pitch);
-				if($this->pending !== null){
-					$failed = $this->confirm($this->pending, $this->input, $position, $turn, $nowNs);
-					$this->pending = null;
-				}elseif($this->targets !== []){
-					$this->decay();
-				}
+			}elseif($this->pending !== null){
+				$failed = $this->confirm($this->pending, $last->position, $frame->position, $frame->turnFrom($last), $frame->timeNs);
+				$this->pending = null;
+			}elseif($this->targets !== []){
+				$this->decay();
 			}
 		}
 		$this->targets = [];
 		$this->confirmed = null;
 		$this->previous = $this->input;
-		$this->input = $position;
-		$this->sequence = $sequence;
-		$this->clientTick = $tick;
-		$this->inputNs = $nowNs;
-		$this->mode = $mode;
-		$this->interaction = $interaction;
-		$this->yaw = $yaw;
-		$this->pitch = $pitch;
-		$this->turn = $turn;
+		$this->input = $frame;
 		return $failed;
 	}
 
@@ -130,25 +102,34 @@ final class KillAuraCheck{
 			return false;
 		}
 		++$this->uncertain;
-		$input = $this->input;
-		$previous = $this->previous;
+		$frame = $this->input;
+		$last = $this->previous;
 		$probe = $latency->getLastConfirmedSendNs($nowNs);
-		if($input === null || $previous === null || $this->turn > self::MAX_TURN || $nowNs - $this->inputNs > self::MAX_INPUT_AGE_NS ||
+		if($frame === null || $last === null || $nowNs - $frame->timeNs > AttackFrame::MAX_AGE_NS ||
 			$probe === null || $nowNs - $probe > 3_000_000_000 || $latency->getReachWindowNs($nowNs) === null ||
 			$player->isSpectator() || $player->isRiding() || $player === $target){
 			return false;
 		}
+		$turn = $frame->turnFrom($last);
+		if($turn > self::MAX_TURN){
+			return false;
+		}
+		$this->turn = $turn;
+		$this->yaw = $frame->yaw;
+		$this->pitch = $frame->pitch;
+		$input = $frame->position;
+		$previous = $last->position;
 		$queue = $latency->getTransactions();
 		$gameMode = $queue->getConfirmed()->getGameMode();
 		if($gameMode === GameMode::SPECTATOR || $gameMode === GameMode::SURVIVAL_VIEWER || $gameMode === GameMode::CREATIVE_VIEWER ||
 			($gameMode !== null && $gameMode !== GameMode::DEFAULT && ($gameMode === GameMode::CREATIVE) !== $player->isCreative(true))){
 			return false;
 		}
-		$this->margin = match($this->mode){
+		$this->margin = match($frame->mode){
 			InputMode::MOUSE_KEYBOARD => 12.0,
 			InputMode::GAME_PAD => 18.0,
 			//a tap can select a target anywhere on the screen
-			InputMode::TOUCHSCREEN => $this->interaction === InteractionMode::CROSSHAIR ? 18.0 : 90.0,
+			InputMode::TOUCHSCREEN => $frame->interaction === InteractionMode::CROSSHAIR ? 18.0 : 90.0,
 			default => 180.0
 		};
 		$eyes = $player->getEyePos();

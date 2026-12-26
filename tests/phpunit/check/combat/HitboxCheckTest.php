@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace cairn\tests\check\combat;
 
 use cairn\check\combat\HitboxCheck;
+use cairn\combat\AttackFrame;
 use cairn\network\LatencyTracker;
 use cairn\tests\fixture\SimulatedConnection;
 use cairn\tests\fixture\SimulatedInput;
@@ -46,7 +47,7 @@ final class HitboxCheckTest extends TestCase{
 		$this->now += 50_000_000;
 		++$this->tick;
 		$packet = new SimulatedInput($this->tick, $this->mode, $yaw, $pitch, $eyes ?? $this->player->getEyePos(), interactionRotation: $this->tap, interaction: $this->interaction);
-		return $this->check->recordInput($this->tick, $packet, $this->now);
+		return $this->check->recordInput(AttackFrame::fromPacket($this->tick, $packet, $this->now)?->forHitbox($packet));
 	}
 
 	private function attack() : bool{

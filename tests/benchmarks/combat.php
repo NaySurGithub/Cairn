@@ -5,6 +5,7 @@ declare(strict_types=1);
 use cairn\check\combat\AutoClickerCheck;
 use cairn\check\combat\HitboxCheck;
 use cairn\check\combat\KillAuraCheck;
+use cairn\combat\AttackFrame;
 use cairn\network\LatencyTracker;
 use cairn\tests\fixture\SimulatedConnection;
 use cairn\tests\fixture\SimulatedInput;
@@ -43,10 +44,11 @@ for($tick = 0; $tick < 1100; ++$tick){
 	$input = new SimulatedInput($tick, InputMode::MOUSE_KEYBOARD, testPosition: $eyes);
 	$start = hrtime(true);
 	foreach($clients as $index => [$player, , $target, $latency, $aura, $clicks, $hitbox]){
-		if($aura->recordInput($tick, $input, $now)){
+		$frame = AttackFrame::fromPacket($tick, $input, $now);
+		if($aura->recordInput($frame)){
 			throw new RuntimeException("Unexpected KillAura violation");
 		}
-		if($hitbox->recordInput($tick, $input, $now)){
+		if($hitbox->recordInput($frame?->forHitbox($input))){
 			throw new RuntimeException("Unexpected Hitbox violation");
 		}
 		$clicks->recordInput($tick, $input->getInputMode(), $now);
