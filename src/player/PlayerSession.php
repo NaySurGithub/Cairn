@@ -12,13 +12,12 @@ use cairn\check\combat\ReachCheck;
 use cairn\check\movement\MovementChecks;
 use cairn\check\movement\VelocityChecks;
 use cairn\check\network\InputRateCheck;
-use cairn\config\CairnConfig;
 use cairn\movement\MovementHistory;
 use cairn\movement\PositionHistory;
 use cairn\movement\velocity\VelocityTracker;
 use cairn\network\LatencyTracker;
 use cairn\network\TransactionQueue;
-use cairn\violation\ViolationTracker;
+use cairn\plugin\CairnConfig;
 use pocketmine\world\Position;
 
 final class PlayerSession{

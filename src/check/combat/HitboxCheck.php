@@ -4,10 +4,10 @@ declare(strict_types=1);
 
 namespace cairn\check\combat;
 
-use cairn\combat\aim\TargetBox;
-use cairn\math\Angle;
-use cairn\math\ViewRay;
+use cairn\combat\TargetBox;
 use cairn\network\LatencyTracker;
+use cairn\utils\Angle;
+use cairn\utils\ViewRay;
 use pocketmine\entity\Living;
 use pocketmine\math\AxisAlignedBB;
 use pocketmine\math\Vector3;

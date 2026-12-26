@@ -4,18 +4,18 @@ declare(strict_types=1);
 
 namespace cairn;
 
-use cairn\command\CairnCommand;
-use cairn\config\CairnConfig;
-use cairn\listener\BlockListener;
-use cairn\listener\CombatListener;
-use cairn\listener\PacketListener;
-use cairn\listener\PlayerListener;
-use cairn\listener\TransactionListener;
 use cairn\movement\velocity\VelocityMeasurement;
 use cairn\network\TransactionTask;
 use cairn\player\SessionManager;
-use cairn\profiling\Profiler;
-use cairn\violation\ViolationHandler;
+use cairn\player\ViolationHandler;
+use cairn\plugin\CairnCommand;
+use cairn\plugin\CairnConfig;
+use cairn\plugin\listener\BlockListener;
+use cairn\plugin\listener\CombatListener;
+use cairn\plugin\listener\PacketListener;
+use cairn\plugin\listener\PlayerListener;
+use cairn\plugin\listener\TransactionListener;
+use cairn\utils\Profiler;
 use pocketmine\command\Command;
 use pocketmine\command\CommandSender;
 use pocketmine\player\Player;

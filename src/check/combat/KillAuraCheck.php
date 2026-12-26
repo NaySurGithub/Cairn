@@ -4,9 +4,9 @@ declare(strict_types=1);
 
 namespace cairn\check\combat;
 
-use cairn\combat\aim\TargetBox;
-use cairn\math\Angle;
+use cairn\combat\TargetBox;
 use cairn\network\LatencyTracker;
+use cairn\utils\Angle;
 use pocketmine\entity\Living;
 use pocketmine\math\AxisAlignedBB;
 use pocketmine\math\Vector3;

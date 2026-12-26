@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace cairn\tests\check\combat;
 
 use cairn\check\combat\AimAssistCheck;
-use cairn\combat\aim\RotationGcd;
+use cairn\combat\RotationGcd;
 use cairn\tests\fixture\SimulatedPlayer;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;

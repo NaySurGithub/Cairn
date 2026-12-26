@@ -239,9 +239,17 @@ Run `php tests/benchmarks/combat.php` to time KillAura A, Hitbox A and AutoClick
 with 100 simulated players, 50 attacks per tick and a two-second round
 trip. The measurement excludes transaction collection and event dispatch.
 
-Keep detection rules under `src/check`. Combat measurements belong in
-`src/combat`, movement history and terrain in `src/movement` and shared
-geometry in `src/math`. Listeners connect these components to Altay events.
+### Source layout
+
+| Directory | Responsibility |
+| --- | --- |
+| [check](src/check) | Combat, movement and network checks that decide when to flag |
+| [combat](src/combat) | Click timing, rotation tracking and target geometry |
+| [movement](src/movement) | Position history, terrain, setbacks and knockback measurements |
+| [network](src/network) | Latency probes, pending transactions and acknowledged state |
+| [player](src/player) | Sessions, violation levels and enforcement |
+| [plugin](src/plugin) | Altay event listeners, configuration, commands and chat |
+| [utils](src/utils) | Shared geometry and profiling tools |
 
 For changes to a check, include a test that reproduces the behaviour and
 one that covers legitimate play under similar conditions.

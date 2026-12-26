@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace cairn\network;
 
 use cairn\player\SessionManager;
-use cairn\profiling\Profiler;
+use cairn\utils\Profiler;
 use pocketmine\network\mcpe\NetworkSession;
 use pocketmine\scheduler\Task;
 use function count;

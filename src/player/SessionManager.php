@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace cairn\player;
 
-use cairn\config\CairnConfig;
+use cairn\plugin\CairnConfig;
 use pocketmine\player\Player;
 use function hrtime;
 

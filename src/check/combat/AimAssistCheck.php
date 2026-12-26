@@ -4,9 +4,9 @@ declare(strict_types=1);
 
 namespace cairn\check\combat;
 
-use cairn\combat\aim\HorizontalTracking;
-use cairn\combat\aim\RotationGcd;
-use cairn\math\Angle;
+use cairn\combat\HorizontalTracking;
+use cairn\combat\RotationGcd;
+use cairn\utils\Angle;
 use pocketmine\entity\Living;
 use pocketmine\math\Vector3;
 use pocketmine\network\mcpe\protocol\types\InputMode;

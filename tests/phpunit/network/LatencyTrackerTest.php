@@ -4,9 +4,9 @@ declare(strict_types=1);
 
 namespace cairn\tests\network;
 
-use cairn\config\CairnConfig;
 use cairn\network\LatencyTracker;
 use cairn\player\SessionManager;
+use cairn\plugin\CairnConfig;
 use cairn\tests\fixture\Environment;
 use cairn\tests\fixture\SimulatedConnection;
 use cairn\tests\fixture\SimulatedInput;

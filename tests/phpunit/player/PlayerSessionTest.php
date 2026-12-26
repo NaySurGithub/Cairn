@@ -4,9 +4,9 @@ declare(strict_types=1);
 
 namespace cairn\tests\player;
 
-use cairn\config\CairnConfig;
 use cairn\player\PlayerSession;
 use cairn\player\SessionManager;
+use cairn\plugin\CairnConfig;
 use cairn\tests\fixture\Environment;
 use cairn\tests\fixture\SimulatedPlayer;
 use PHPUnit\Framework\TestCase;

@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace cairn\check\combat;
 
-use cairn\combat\click\ClickBlock;
-use cairn\combat\click\ClickRhythm;
+use cairn\combat\ClickBlock;
+use cairn\combat\ClickRhythm;
 use pocketmine\network\mcpe\protocol\types\InputMode;
 use function abs;
 use function count;
