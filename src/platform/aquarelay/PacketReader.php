@@ -5,20 +5,25 @@ declare(strict_types=1);
 namespace cairn\platform\aquarelay;
 
 use cairn\state\Input;
+use pmmp\encoding\Byte;
 use pmmp\encoding\ByteBufferReader;
 use pmmp\encoding\DataDecodeException;
 use pmmp\encoding\LE;
 use pmmp\encoding\VarInt;
 use pocketmine\math\Vector3;
+use pocketmine\network\mcpe\protocol\MoveActorAbsolutePacket;
+use pocketmine\network\mcpe\protocol\NetworkStackLatencyPacket;
 use pocketmine\network\mcpe\protocol\PlayerAuthInputPacket;
 use pocketmine\network\mcpe\protocol\ProtocolInfo;
 use pocketmine\network\mcpe\protocol\types\InputMode;
 use pocketmine\network\mcpe\protocol\types\InteractionMode;
 use pocketmine\network\mcpe\protocol\types\PlayerAuthInputFlags as Flags;
 use pocketmine\network\mcpe\protocol\types\PlayMode;
+use function ord;
+use function strlen;
 use function substr_compare;
 
-final class MovementInput{
+final class PacketReader{
 	private const TRANSITIONS = (1 << Flags::HANDLED_TELEPORT) | (1 << Flags::IN_CLIENT_PREDICTED_VEHICLE) |
 		(1 << Flags::START_SWIMMING) | (1 << Flags::START_GLIDING) | (1 << Flags::START_FLYING) |
 		(1 << Flags::START_CRAWLING) | (1 << Flags::START_USING_ITEM);
@@ -26,8 +31,36 @@ final class MovementInput{
 	//delta, five absent optionals, analogue input, camera orientation and raw movement
 	private const TAIL_BYTES = 12 + 5 + 8 + 12 + 8;
 
+	/** @return array{int, Vector3}|null */
+	public static function actorPosition(string $raw) : ?array{
+		try{
+			$in = new ByteBufferReader($raw);
+			if(VarInt::readUnsignedInt($in) !== MoveActorAbsolutePacket::NETWORK_ID){
+				return null;
+			}
+			$id = VarInt::readUnsignedLong($in);
+			//flags, position and three rotation bytes
+			if($in->getUnreadLength() !== 1 + 12 + 3){
+				return null;
+			}
+			Byte::readUnsigned($in);
+			return [$id, new Vector3(LE::readFloat($in), LE::readFloat($in), LE::readFloat($in))];
+		}catch(DataDecodeException){
+			return null;
+		}
+	}
+
+	public static function timestamp(string $raw) : ?int{
+		if(strlen($raw) !== 10 || ord($raw[0]) !== NetworkStackLatencyPacket::NETWORK_ID){
+			return null;
+		}
+		$in = new ByteBufferReader($raw);
+		Byte::readUnsigned($in);
+		return LE::readUnsignedLong($in);
+	}
+
 	/** Leave other layouts and state transitions to the proxy's full packet decoder. */
-	public static function read(string $raw, int $protocol) : ?Input{
+	public static function movement(string $raw, int $protocol) : ?Input{
 		if($protocol !== ProtocolInfo::PROTOCOL_1_26_50 && $protocol !== ProtocolInfo::PROTOCOL_1_26_60 &&
 			$protocol !== ProtocolInfo::PROTOCOL_1_26_70){
 			return null;

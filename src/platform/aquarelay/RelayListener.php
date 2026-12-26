@@ -243,11 +243,14 @@ final class RelayListener implements Listener{
 		$raw = $event->getRawBuffer();
 		$move = $this->moves[$protocol][$raw] ?? null;
 		if($move === null){
-			$packet = $event->getPacket();
-			$move = false;
-			if($packet instanceof MoveActorAbsolutePacket || ($packet instanceof MovePlayerPacket && $packet->mode !== MovePlayerPacket::MODE_PITCH)){
-				$point = $packet->position;
-				$move = [$packet->actorRuntimeId, new Vector3($point->x, $point->y, $point->z)];
+			$move = $event->getPacketId() === MoveActorAbsolutePacket::NETWORK_ID ? PacketReader::actorPosition($raw) : null;
+			if($move === null){
+				$packet = $event->getPacket();
+				$move = false;
+				if($packet instanceof MoveActorAbsolutePacket || ($packet instanceof MovePlayerPacket && $packet->mode !== MovePlayerPacket::MODE_PITCH)){
+					$point = $packet->position;
+					$move = [$packet->actorRuntimeId, new Vector3($point->x, $point->y, $point->z)];
+				}
 			}
 			if(strlen($raw) < 64 && count($this->moves[$protocol] ?? []) < 256){
 				//the same position message can be sent by a backend to several recipients
@@ -394,7 +397,7 @@ final class RelayListener implements Listener{
 		$core = $context->core;
 		$latency = $core->getLatency();
 		$input = $id === PlayerAuthInputPacket::NETWORK_ID && !$event->isDecoded() && !$event->isRawBufferModified() ?
-			MovementInput::read($event->getRawBuffer(), $player->getProtocol()) : null;
+			PacketReader::movement($event->getRawBuffer(), $player->getProtocol()) : null;
 		$packet = $input === null ? $event->getPacket() : null;
 
 		$view = $context->view;
@@ -455,12 +458,15 @@ final class RelayListener implements Listener{
 	}
 
 	private function latencyReply(Player $player, ?RelaySession $context, ClientPacketEvent $event, int $nowNs) : void{
-		$packet = $event->getPacket();
-		if(!$packet instanceof NetworkStackLatencyPacket){
-			return;
+		$timestamp = !$event->isDecoded() && !$event->isRawBufferModified() ? PacketReader::timestamp($event->getRawBuffer()) : null;
+		if($timestamp === null){
+			$packet = $event->getPacket();
+			if(!$packet instanceof NetworkStackLatencyPacket){
+				return;
+			}
+			$timestamp = $packet->timestamp;
 		}
-		$id = LatencyTracker::probeId($packet->timestamp);
-		if($id !== null && isset($this->retiredProbes[$player][$id])){
+		if(isset($this->retiredProbes[$player]) && ($id = LatencyTracker::probeId($timestamp)) !== null && isset($this->retiredProbes[$player][$id])){
 			$ids = $this->retiredProbes[$player];
 			$sent = $ids[$id];
 			unset($ids[$id]);
@@ -471,7 +477,7 @@ final class RelayListener implements Listener{
 			}
 		}
 		if($context !== null && $context->ready && self::isActive($player, $context) &&
-			$context->core->getLatency()->acknowledge($packet->timestamp, $nowNs)){
+			$context->core->getLatency()->acknowledge($timestamp, $nowNs)){
 			$event->setCancelled();
 		}
 	}

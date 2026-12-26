@@ -21,7 +21,7 @@ use aquarelay\ProxyServer;
 use aquarelay\server\BackendServer;
 use aquarelay\task\TaskScheduler;
 use aquarelay\utils\MainLogger;
-use cairn\platform\aquarelay\MovementInput;
+use cairn\platform\aquarelay\PacketReader;
 use cairn\platform\aquarelay\RelayListener;
 use cairn\platform\bedrock\InputPacket;
 use pocketmine\math\Vector2;
@@ -287,8 +287,22 @@ function integration(RelayListener $listener, BackendServer $backend) : void{
 	echo "AquaRelay load, wire dispatch, 2 s acknowledgements, NoFall A/B, actor identity and transfer isolation passed.\n";
 }
 
-function verifyMovementReader() : void{
+function verifyPacketReader() : void{
 	foreach([ProtocolInfo::PROTOCOL_1_26_50, ProtocolInfo::PROTOCOL_1_26_60, ProtocolInfo::PROTOCOL_1_26_70] as $protocol){
+		foreach([1, 150, 10000000000] as $actorId){
+			$move = MoveActorAbsolutePacket::create($actorId, new Vector3(-3.52, 65.62, 1.27), 10.0, 4.0, 3.0, 1);
+			$raw = PacketRelay::encode($move, $protocol);
+			$expected = PacketRelay::decode($raw, $protocol);
+			ensure(PacketReader::actorPosition($raw) == [$expected->actorRuntimeId, $expected->position], "Actor position differs from BedrockProtocol");
+			$move->senderSubId = 1;
+			ensure(PacketReader::actorPosition(PacketRelay::encode($move, $protocol)) === null, "Subclient move needs full decoding");
+		}
+		foreach([123456789, 123456789000, 123456789000000] as $timestamp){
+			$reply = NetworkStackLatencyPacket::response($timestamp);
+			ensure(PacketReader::timestamp(PacketRelay::encode($reply, $protocol)) === $timestamp, "Incorrect latency timestamp");
+			$reply->senderSubId = 1;
+			ensure(PacketReader::timestamp(PacketRelay::encode($reply, $protocol)) === null, "Subclient ACK needs full decoding");
+		}
 		foreach(InputMode::cases() as $mode){
 			foreach(InteractionMode::cases() as $interaction){
 				$flags = new BitSet(PlayerAuthInputFlags::NUMBER_OF_FLAGS);
@@ -302,7 +316,7 @@ function verifyMovementReader() : void{
 				);
 				$raw = PacketRelay::encode($packet, $protocol);
 				$expected = InputPacket::read(PacketRelay::decode($raw, $protocol));
-				ensure(MovementInput::read($raw, $protocol) == $expected, "Movement reader differs from BedrockProtocol");
+				ensure(PacketReader::movement($raw, $protocol) == $expected, "Movement reader differs from BedrockProtocol");
 			}
 		}
 		foreach([PlayerAuthInputFlags::HANDLED_TELEPORT, PlayerAuthInputFlags::IN_CLIENT_PREDICTED_VEHICLE,
@@ -310,13 +324,13 @@ function verifyMovementReader() : void{
 			PlayerAuthInputFlags::START_CRAWLING, PlayerAuthInputFlags::START_USING_ITEM, 64, 65] as $flag){
 			$packet = input(1, 64.0);
 			$packet->getInputFlags()->set($flag, true);
-			ensure(MovementInput::read(PacketRelay::encode($packet, $protocol), $protocol) === null, "Expected full decoding for flag $flag");
+			ensure(PacketReader::movement(PacketRelay::encode($packet, $protocol), $protocol) === null, "Expected full decoding for flag $flag");
 		}
 		$raw = PacketRelay::encode(input(3, 64.0), $protocol);
-		ensure(MovementInput::read(substr($raw, 0, -1), $protocol) === null, "Incomplete movement accepted");
-		ensure(MovementInput::read($raw, ProtocolInfo::PROTOCOL_1_26_45) === null, "Older layout accepted");
+		ensure(PacketReader::movement(substr($raw, 0, -1), $protocol) === null, "Incomplete movement accepted");
+		ensure(PacketReader::movement($raw, ProtocolInfo::PROTOCOL_1_26_45) === null, "Older layout accepted");
 	}
-	echo "Movement reader agrees with BedrockProtocol for 26.50, 26.60 and 26.70.\n";
+	echo "Packet reader agrees with BedrockProtocol for 26.50, 26.60 and 26.70.\n";
 }
 
 function liquidWalk(RelayListener $listener, BackendServer $backend) : void{
@@ -459,7 +473,7 @@ $backend = BackendServer::create("fixture", "127.0.0.1", 19133, 0);
 if(in_array("--benchmark", $argv, true)){
 	benchmark($listener, $backend, in_array("--handlers", $argv, true));
 }else{
-	verifyMovementReader();
+	verifyPacketReader();
 	integration($listener, $backend);
 	liquidWalk($listener, $backend);
 }
