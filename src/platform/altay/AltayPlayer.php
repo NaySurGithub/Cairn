@@ -9,6 +9,7 @@ use cairn\state\CorrectablePlayer;
 use cairn\state\Position;
 use cairn\state\Size;
 use pocketmine\entity\effect\VanillaEffects;
+use pocketmine\entity\EntitySizeInfo;
 use pocketmine\entity\Living;
 use pocketmine\event\entity\EntityDamageEvent;
 use pocketmine\inventory\ArmorInventory;
@@ -18,6 +19,7 @@ use pocketmine\network\mcpe\NetworkSession;
 use pocketmine\network\mcpe\protocol\MovePlayerPacket;
 use pocketmine\player\Player;
 use pocketmine\world\Position as ServerPosition;
+use WeakMap;
 use function ceil;
 use function is_finite;
 
@@ -25,8 +27,15 @@ final readonly class AltayPlayer implements CorrectablePlayer{
 	public function __construct(private Player $player, private ?NetworkSession $connection = null){}
 
 	public static function actor(Living $target) : Actor{
-		$size = $target->getSize();
-		return new Actor($target->getId(), new Size($size->getHeight(), $size->getWidth()), $target->getOffsetPosition(Vector3::zero())->y);
+		return new Actor($target->getId(), self::sizeOf($target), $target->getOffsetPosition(Vector3::zero())->y);
+	}
+
+	private static function sizeOf(Living $entity) : Size{
+		//a change of pose or scale replaces the size object
+		$size = $entity->getSize();
+		/** @var WeakMap<EntitySizeInfo, Size> $sizes */
+		static $sizes = new WeakMap();
+		return $sizes[$size] ??= new Size($size->getHeight(), $size->getWidth());
 	}
 
 	public static function position(ServerPosition $position) : Position{
@@ -39,8 +48,7 @@ final readonly class AltayPlayer implements CorrectablePlayer{
 	}
 
 	public function getSize() : Size{
-		$size = $this->player->getSize();
-		return new Size($size->getHeight(), $size->getWidth());
+		return self::sizeOf($this->player);
 	}
 
 	public function teleport(Position $position) : bool{
@@ -139,10 +147,12 @@ final readonly class AltayPlayer implements CorrectablePlayer{
 			return false;
 		}
 		$effects = $p->getEffects();
+		if($effects->all() !== [] && ($effects->has(VanillaEffects::LEVITATION()) || $effects->has(VanillaEffects::JUMP_BOOST()) ||
+			$effects->has(VanillaEffects::RESISTANCE()))){
+			return false;
+		}
 		$armor = $p->getArmorInventory();
-		return !$effects->has(VanillaEffects::LEVITATION()) && !$effects->has(VanillaEffects::JUMP_BOOST()) &&
-			!$effects->has(VanillaEffects::RESISTANCE()) && ($armor->isSlotEmpty(ArmorInventory::SLOT_FEET) ||
-				!$armor->getBoots()->hasEnchantment(VanillaEnchantments::FEATHER_FALLING()));
+		return $armor->isSlotEmpty(ArmorInventory::SLOT_FEET) || !$armor->getBoots()->hasEnchantment(VanillaEnchantments::FEATHER_FALLING());
 	}
 
 	public function getAllowFlight() : bool{

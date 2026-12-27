@@ -54,12 +54,12 @@ final class PlayerListener implements Listener{
 		}
 		$from = $event->getFrom();
 		$to = $event->getTo();
-		$grounded = $player->isOnGround() && !$player->isRiding();
-		if($from->world !== $to->world){
-			$session->reset(AltayPlayer::position($to), $nowNs, $grounded);
-		}else{
-			$world = $to->world;
-			$session->recordDisplacement($from, $to, $world !== null && $world->isLoaded() ? AltayWorld::from($world) : null, $nowNs, $grounded);
+		$world = $to->world;
+		if($from->world !== $world){
+			$session->reset(AltayPlayer::position($to), $nowNs, $player->isOnGround() && !$player->isRiding());
+		}elseif($from->x != $to->x || $from->y != $to->y || $from->z != $to->z){
+			$session->recordDisplacement($from, $to, $world !== null && $world->isLoaded() ? AltayWorld::from($world) : null,
+				$nowNs, $player->isOnGround() && !$player->isRiding());
 		}
 		if($this->profiler->isEnabled()){
 			$this->profiler->record("movement", hrtime(true) - $nowNs);
