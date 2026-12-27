@@ -9,9 +9,10 @@ use pocketmine\math\AxisAlignedBB;
 use pocketmine\math\Vector3;
 use function array_intersect_key;
 use function array_key_first;
-use function array_key_last;
 use function array_reverse;
 use function count;
+use function max;
+use function min;
 
 final class TransactionQueue{
 	public const INTERPOLATION_NS = 250_000_000;
@@ -37,7 +38,8 @@ final class TransactionQueue{
 	private ?AxisAlignedBB $pendingBounds = null;
 	private int $boundsActor = 0;
 	private int $boundsStart = 0;
-	private int $boundsEnd = 0;
+	/** @var array<int, AxisAlignedBB|null> bounds from each earlier batch up to the start of the pending box */
+	private array $earlierBounds = [];
 
 	public function __construct(){
 		$this->confirmed = new AcknowledgedState();
@@ -200,39 +202,96 @@ final class TransactionQueue{
 		if($position === null || !isset($this->sentActors[$id])){
 			return null;
 		}
-		//reuse the last target's pending updates only while the whole interval is still visible
-		$reuse = $this->boundsActor === $id && (isset($this->pending[$this->boundsStart]) ||
-			(isset($this->recent[$this->boundsStart]) && $nowNs - $this->recent[$this->boundsStart]->acknowledgedNs <= $windowNs &&
-				array_key_last($this->recent) <= $this->boundsEnd));
-		if($reuse && $this->pendingBounds !== null){
-			$bounds = clone $this->pendingBounds;
-			$start = $this->boundsStart;
-			$end = $this->boundsEnd;
+		$since = $nowNs - $windowNs;
+		if($this->pendingBounds !== null && $this->boundsActor === $id && $this->isVisible($this->boundsStart, $since)){
+			$bounds = $this->cachedBounds($since);
+		}elseif(count($this->pending) >= 4){
+			$this->cacheBounds($id, $position);
+			$bounds = $this->cachedBounds($since);
 		}else{
-			$bounds = new AxisAlignedBB($position->x, $position->y, $position->z, $position->x, $position->y, $position->z);
-			$start = array_key_first($this->pending);
-			$end = -1;
+			$bounds = $this->scanBounds($id, $position, $since);
 		}
-		foreach($this->pending as $time => $batch){
-			if($time > $end){
-				if(!$batch->includeActor($id, $bounds)){
-					return null;
-				}
-				$end = $time;
-			}
+		if($bounds !== null && $this->staged !== null && !$this->staged->includeActor($id, $bounds)){
+			return null;
 		}
-		if($start !== null && count($this->pending) >= 4){
-			$this->boundsStart = $start;
-			$this->boundsEnd = $end;
-			$this->boundsActor = $id;
-			$this->pendingBounds = clone $bounds;
-		}
-		foreach($this->recent as $time => $batch){
-			if(($start === null || $time < $start || $time > $end) && $nowNs - $batch->acknowledgedNs <= $windowNs && !$batch->includeActor($id, $bounds)){
+		return $bounds;
+	}
+
+	private function isVisible(int $time, int $since) : bool{
+		return isset($this->pending[$time]) || (isset($this->recent[$time]) && $this->recent[$time]->acknowledgedNs >= $since);
+	}
+
+	private function scanBounds(int $id, Vector3 $position, int $since) : ?AxisAlignedBB{
+		$bounds = new AxisAlignedBB($position->x, $position->y, $position->z, $position->x, $position->y, $position->z);
+		foreach($this->pending as $batch){
+			if(!$batch->includeActor($id, $bounds)){
 				return null;
 			}
 		}
-		return $this->staged?->includeActor($id, $bounds) === false ? null : $bounds;
+		foreach($this->recent as $batch){
+			if($batch->acknowledgedNs >= $since && !$batch->includeActor($id, $bounds)){
+				return null;
+			}
+		}
+		return $bounds;
+	}
+
+	private function cachedBounds(int $since) : ?AxisAlignedBB{
+		if($this->pendingBounds === null){
+			return null;
+		}
+		$bounds = clone $this->pendingBounds;
+		foreach($this->earlierBounds as $time => $earlier){
+			if($this->isVisible($time, $since)){
+				if($earlier === null){
+					return null;
+				}
+				$bounds->minX = min($bounds->minX, $earlier->minX);
+				$bounds->minY = min($bounds->minY, $earlier->minY);
+				$bounds->minZ = min($bounds->minZ, $earlier->minZ);
+				$bounds->maxX = max($bounds->maxX, $earlier->maxX);
+				$bounds->maxY = max($bounds->maxY, $earlier->maxY);
+				$bounds->maxZ = max($bounds->maxZ, $earlier->maxZ);
+				break;
+			}
+		}
+		return $bounds;
+	}
+
+	private function cacheBounds(int $id, Vector3 $position) : void{
+		//the newest sealed position can differ from both the acknowledged and staged positions
+		$batches = array_reverse($this->recent + $this->pending, true);
+		foreach($batches as $time => $batch){
+			if(!isset($this->pending[$time])){
+				break;
+			}
+			if(isset($batch->actors[$id])){
+				$position = $batch->actors[$id];
+				break;
+			}
+		}
+		$bounds = new AxisAlignedBB($position->x, $position->y, $position->z, $position->x, $position->y, $position->z);
+		//spread cache renewals across targets even when every player attacks on the same tick
+		$overlap = min($id & 7, count($this->pending) >> 1);
+		$this->boundsActor = $id;
+		$this->pendingBounds = null;
+		//reach and hitbox can request different windows. fold older moves backwards once per target
+		$history = [];
+		foreach($batches as $time => $batch){
+			if(!$batch->includeActor($id, $bounds)){
+				$history[$time] = null;
+				break;
+			}
+			if($overlap > 0){
+				--$overlap;
+			}elseif($this->pendingBounds === null){
+				$this->boundsStart = $time;
+				$this->pendingBounds = clone $bounds;
+			}else{
+				$history[$time] = clone $bounds;
+			}
+		}
+		$this->earlierBounds = array_reverse($history, true);
 	}
 
 	/**
@@ -253,6 +312,10 @@ final class TransactionQueue{
 
 	public function seal(int $sentNs) : void{
 		if($this->staged !== null){
+			//extend the last target's box once per batch, even when a reply covers several probes
+			if($this->pendingBounds !== null && !$this->staged->includeActor($this->boundsActor, $this->pendingBounds)){
+				$this->pendingBounds = null;
+			}
 			$this->pending[$sentNs] = $this->staged;
 			if($this->staged->affectsTerrain()){
 				$this->terrain[$sentNs] = $this->staged;
@@ -264,7 +327,10 @@ final class TransactionQueue{
 
 	public function expire(int $nowNs) : void{
 		while(($key = array_key_first($this->recent)) !== null && $nowNs - $this->recent[$key]->acknowledgedNs > self::HISTORY_NS){
-			unset($this->recent[$key], $this->terrain[$key]);
+			if($this->boundsStart === $key){
+				$this->pendingBounds = null;
+			}
+			unset($this->recent[$key], $this->terrain[$key], $this->earlierBounds[$key]);
 		}
 		$lost = false;
 		while(($time = array_key_first($this->pending)) !== null && $nowNs - $time >= LatencyTracker::TIMEOUT_NS){
@@ -274,7 +340,7 @@ final class TransactionQueue{
 		}
 		if($lost){
 			//the previous state is no longer reliable after a gap
-			$this->recent = [];
+			$this->recent = $this->earlierBounds = [];
 			$this->terrain = array_intersect_key($this->terrain, $this->pending);
 			$this->pendingBounds = null;
 			$this->confirmed->clear();
@@ -295,7 +361,7 @@ final class TransactionQueue{
 	}
 
 	public function reset(bool $full) : void{
-		$this->sentActors = $this->recent = $this->actorIds = $this->terrain = [];
+		$this->sentActors = $this->recent = $this->actorIds = $this->terrain = $this->earlierBounds = [];
 		$this->pendingBounds = null;
 		$this->fallStateNs = $this->playerStateNs = null;
 		if($full){

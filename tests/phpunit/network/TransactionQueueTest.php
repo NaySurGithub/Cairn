@@ -8,6 +8,7 @@ use cairn\network\LatencyTracker;
 use cairn\tests\fixture\SimulatedConnection;
 use cairn\tests\fixture\SimulatedPlayer;
 use PHPUnit\Framework\TestCase;
+use pocketmine\math\AxisAlignedBB;
 use pocketmine\math\Vector3;
 
 final class TransactionQueueTest extends TestCase{
@@ -51,6 +52,49 @@ final class TransactionQueueTest extends TestCase{
 		self::assertSame(1.0, $queue->getActorBounds(1, 1_000_000_000)?->minZ);
 		$queue->reset(false);
 		self::assertNull($queue->getActorBounds(1, 1_000_000_000));
+	}
+
+	public function testMovingBoundsMatchFullHistoryAcrossGroupedReplies() : void{
+		$queue = $this->latency->getTransactions();
+		$batches = $replies = [];
+		for($tick = 1; $tick <= 94; ++$tick){
+			$now = $tick * 100_000_000;
+			$batch = $batches[$tick] = $queue->changes();
+			if($tick % 4 !== 0){
+				$queue->recordActor(1, new Vector3($tick, 64, $tick % 7));
+				$queue->recordActor(1, new Vector3($tick + 0.5, 65, $tick % 5));
+			}
+			$queue->recordActor(7, new Vector3(-$tick, 62, 1));
+			if($tick === 29){
+				$batch->invalidateActor(1);
+			}
+			if($tick === 51){
+				$batch->correction = new Vector3(1, 2, 3);
+			}
+			$replies[$tick] = $this->probe($now);
+			if($tick <= 20 || $tick % 3 !== 0){
+				continue;
+			}
+			$confirmed = $tick - 20;
+			self::assertTrue($this->latency->acknowledge($replies[$confirmed], $now));
+			foreach([$tick < 60 ? 1 : 7, $tick < 60 ? 7 : 1] as $index => $id){
+				if($index === 1 && $tick % 15 !== 0){
+					continue;
+				}
+				$point = $queue->getConfirmed()->getActorPosition($id);
+				self::assertNotNull($point);
+				foreach([1_000_000_000, 250_000_000, 0, 750_000_000] as $window){
+					$expected = new AxisAlignedBB($point->x, $point->y, $point->z, $point->x, $point->y, $point->z);
+					foreach($batches as $sent => $change){
+						if(($sent > $confirmed || $now - $change->acknowledgedNs <= $window) && !$change->includeActor($id, $expected)){
+							$expected = null;
+							break;
+						}
+					}
+					self::assertEquals($expected, $queue->getActorBounds($id, $now, $window), "tick $tick, actor $id, window $window");
+				}
+			}
+		}
 	}
 
 	public function testIntermediateActorPositionsSurviveBurstsAndResets() : void{
