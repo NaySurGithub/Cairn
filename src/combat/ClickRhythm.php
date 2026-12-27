@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace cairn\combat;
 
+use function array_count_values;
 use function array_sum;
 use function count;
 use function max;
@@ -38,10 +39,11 @@ final readonly class ClickRhythm{
 		$xt = $xw = $wt = $ww = 0.0;
 		foreach($times as $i => $time){
 			$x = $i - $centre;
+			$t = $time - $mean;
 			$w = $work[$i] - $averageWork;
-			$xt += $x * ($time - $mean);
+			$xt += $x * $t;
 			$xw += $x * $w;
-			$wt += $w * ($time - $mean);
+			$wt += $w * $t;
 			$ww += $w * $w;
 		}
 
@@ -71,10 +73,11 @@ final readonly class ClickRhythm{
 
 	/** @param list<float> $errors */
 	private static function deviation(array $errors, int $width) : float{
-		$n = count($errors) - 2 * $width;
+		$span = 2 * $width;
+		$n = count($errors) - $span;
 		$sum = 0.0;
 		for($i = 0; $i < $n; ++$i){
-			$difference = $errors[$i + 2 * $width] - 2 * $errors[$i + $width] + $errors[$i];
+			$difference = $errors[$i + $span] - 2 * $errors[$i + $width] + $errors[$i];
 			$sum += $difference * $difference;
 		}
 		return sqrt($sum / (2 * $n));
@@ -85,13 +88,12 @@ final readonly class ClickRhythm{
 	 * @return array{int, float}
 	 */
 	private static function repetition(array $times) : array{
-		$gaps = $counts = [];
+		$gaps = [];
 		$n = count($times) - 1;
 		for($i = 0; $i < $n; ++$i){
-			$gap = $times[$i + 1] - $times[$i];
-			$gaps[] = $gap;
-			$counts[$gap] = ($counts[$gap] ?? 0) + 1;
+			$gaps[] = $times[$i + 1] - $times[$i];
 		}
+		$counts = array_count_values($gaps);
 		if(count($counts) === 1){
 			return [1, 1.0];
 		}

@@ -14,7 +14,9 @@ use cairn\state\InteractionMode;
 use cairn\state\PlayerView;
 use cairn\utils\ViewRay;
 use pocketmine\math\AxisAlignedBB;
-use pocketmine\math\Vector3;
+use function deg2rad;
+use function max;
+use function sprintf;
 
 final class HitboxCheck{
 	public const NAME = "hitbox-a";
@@ -25,10 +27,9 @@ final class HitboxCheck{
 
 	private ?AttackFrame $input = null;
 	private ?AttackFrame $previous = null;
-	private float $yaw = 0.0;
-	private float $pitch = 0.0;
 	private float $turn = 0.0;
 	private float $range = 0.0;
+	private float $expansion = 0.0;
 	private ?AxisAlignedBB $pending = null;
 	private ?int $targetId = null;
 	private int $lastMissNs = 0;
@@ -54,19 +55,13 @@ final class HitboxCheck{
 			return false;
 		}
 		//without evidence to invalidate, continuity only matters when an attack arrives
-		if($this->pending === null && $this->evidence === 0){
-			$this->targetId = null;
-			$this->previous = $this->input;
-			$this->input = $frame;
-			return false;
-		}
 		$failed = false;
 		$last = $this->input;
-		if($last !== null){
+		if($last !== null && ($this->pending !== null || $this->evidence !== 0)){
 			if(!$frame->follows($last)){
 				$this->reset();
 			}elseif($this->pending !== null){
-				$failed = $this->confirm($this->pending, $last->position, $frame->position, $frame->turnFrom($last), $frame->timeNs);
+				$failed = $this->confirm($this->pending, $last, $frame);
 				$this->pending = null;
 			}
 		}
@@ -101,9 +96,6 @@ final class HitboxCheck{
 		if($turn > self::MAX_TURN){
 			return false;
 		}
-		$this->turn = $turn;
-		$this->yaw = $frame->yaw;
-		$this->pitch = $frame->pitch;
 		$input = $frame->position;
 		$previous = $last->position;
 		$queue = $latency->getTransactions();
@@ -126,49 +118,60 @@ final class HitboxCheck{
 			$eyes->distanceSquared($input) > 1.0 || $eyes->distanceSquared($previous) > 4.0){
 			return false;
 		}
-		$this->range = ($creative ? 7.0 : 3.0) + $margin;
+		$range = ($creative ? 7.0 : 3.0) + $margin;
 		$box = TargetBox::relative($target, $point, $eyes, $previous, $input, $margin);
-		$allowance = self::EPSILON + deg2rad($this->turn) * $this->range;
-		if(ViewRay::expansion($box, $this->yaw, $this->pitch) > $allowance){
+		$allowance = self::EPSILON + deg2rad($turn) * $range;
+		if(ViewRay::expansion($box, $frame->yaw, $frame->pitch) > $allowance){
 			if(!TargetBox::includeHistory($box, $point, $queue, $id, $nowNs)){
 				return false;
 			}
 			$distanceSquared = max(0.0, $box->minX, -$box->maxX) ** 2 + max(0.0, $box->minY, -$box->maxY) ** 2 +
 				max(0.0, $box->minZ, -$box->maxZ) ** 2;
-			if($distanceSquared < 0.1225 || $distanceSquared > $this->range ** 2 || !ViewRay::isForward($box, $this->yaw, $this->pitch)){
+			if($distanceSquared < 0.1225 || $distanceSquared > $range ** 2 || !ViewRay::isForward($box, $frame->yaw, $frame->pitch)){
 				return false;
 			}
-			if(ViewRay::expansion($box, $this->yaw, $this->pitch) > $allowance){
+			$expansion = ViewRay::expansion($box, $frame->yaw, $frame->pitch);
+			if($expansion > $allowance){
 				--$this->uncertain;
 				$this->pending = $box;
+				$this->turn = $turn;
+				$this->range = $range;
+				$this->expansion = $expansion;
 				return true;
 			}
 		}
 		--$this->uncertain;
 		++$this->measured;
-		$this->evidence = max(0, $this->evidence - 1);
+		if($this->evidence > 0){
+			--$this->evidence;
+		}
 		return false;
 	}
 
-	private function confirm(AxisAlignedBB $box, Vector3 $from, Vector3 $to, float $turn, int $nowNs) : bool{
+	private function confirm(AxisAlignedBB $box, AttackFrame $last, AttackFrame $frame) : bool{
+		$turn = $frame->turnFrom($last);
 		if($turn > self::MAX_TURN){
 			++$this->uncertain;
 			return false;
 		}
+		$from = $last->position;
+		$to = $frame->position;
+		$expansion = $this->expansion;
 		if(!$from->equals($to)){
 			$box = $box->addCoord($from->x - $to->x, $from->y - $to->y, $from->z - $to->z);
+			$expansion = ViewRay::expansion($box, $last->yaw, $last->pitch);
 		}
 		//the arc length bounds displacement of any point along a ray within interaction range
-		$excess = ViewRay::expansion($box, $this->yaw, $this->pitch) - deg2rad(max($turn, $this->turn)) * $this->range;
+		$excess = $expansion - deg2rad(max($turn, $this->turn)) * $this->range;
 		++$this->measured;
 		if($excess <= self::EPSILON){
 			$this->evidence = max(0, $this->evidence - 1);
 			return false;
 		}
-		if($nowNs - $this->lastMissNs > self::MAX_GAP_NS){
+		if($frame->timeNs - $this->lastMissNs > self::MAX_GAP_NS){
 			$this->evidence = 0;
 		}
-		$this->lastMissNs = $nowNs;
+		$this->lastMissNs = $frame->timeNs;
 		$this->excess = $excess;
 		++$this->misses;
 		$this->evidence += $excess >= 0.1 ? 2 : 1;

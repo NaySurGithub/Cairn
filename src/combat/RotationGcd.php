@@ -13,12 +13,14 @@ use function round;
 final class RotationGcd{
 	private const SAMPLE_COUNT = 24;
 	private const TRIAL_COUNT = 8;
+	private const MIN_COUNTS = 4;
 	private const MIN_STEP = 0.006;
 	private const MAX_DIVISOR = 16;
 
 	/** @var list<float> */
 	private array $samples = [];
 	private ?float $step = null;
+	private float $tolerance = 0.0;
 	private int $regular = 0;
 	private bool $continuous = false;
 	private bool $trial = false;
@@ -40,19 +42,25 @@ final class RotationGcd{
 	}
 
 	public function record(float $yaw, float $pitch, bool $mouse = true) : bool{
-		if($this->step === null){
+		$step = $this->step;
+		if($step === null){
 			$this->sample($yaw, $pitch);
 			return false;
 		}
 
-		$step = $this->step;
-		$tolerance = max(0.0005, $step * 0.04);
+		$tolerance = $this->tolerance;
 		if($yaw <= $tolerance && $pitch <= $tolerance){
 			return false;
 		}
-		$error = max(abs($yaw - round($yaw / $step) * $step), abs($pitch - round($pitch / $step) * $step));
+		$error = abs($yaw - round($yaw / $step) * $step);
+		if($pitch !== 0.0){
+			$error = max($error, abs($pitch - round($pitch / $step) * $step));
+		}
 		$regular = $error <= $tolerance;
 		if($regular){
+			if($this->regular >= 6){
+				return false;
+			}
 			if(++$this->regular >= 6){
 				$this->samples = [];
 				$this->trial = false;
@@ -91,36 +99,43 @@ final class RotationGcd{
 		$count = count($this->samples);
 		if($count < self::SAMPLE_COUNT){
 			if($this->step !== null && !$this->continuous && $previous < self::TRIAL_COUNT && $count >= self::TRIAL_COUNT){
-				//few distinct counts can still be consistent with a new sensitivity
-				$this->continuous = self::estimate($this->samples, 1) === null;
+				[, $this->continuous] = self::estimate($this->samples, true);
 			}
 			return;
 		}
 
-		$step = self::estimate($this->samples, 4);
+		[$step, $this->continuous] = self::estimate($this->samples, $this->step !== null);
 		if($step !== null){
 			$this->step = $step;
+			$this->tolerance = max(0.0005, $step * 0.04);
 			$this->regular = self::SAMPLE_COUNT;
 			$this->trial = false;
-			$this->continuous = false;
-		}elseif($this->step !== null){
-			$this->continuous = self::estimate($this->samples, 1) === null;
 		}
 		$this->samples = [];
 	}
 
-	/** @param non-empty-list<float> $samples */
-	private static function estimate(array $samples, int $minCounts) : ?float{
+	/**
+	 * @param non-empty-list<float> $samples
+	 * @return array{?float, bool} calibrated step and whether the trial ruled out a common step
+	 */
+	private static function estimate(array $samples, bool $trial) : array{
 		//float rotations rarely have an exact divisor. try the largest common step first
 		$smallest = min($samples);
 		$largest = max($samples);
-		if($minCounts > 1){
+		if($smallest === $largest){
+			return [null, false];
+		}
+		$calibrate = count($samples) >= self::SAMPLE_COUNT;
+		if($calibrate){
 			//the smallest possible step gives the widest range of rounded counts
 			$maxCount = round($largest / ($smallest / self::MAX_DIVISOR));
-			if($maxCount - round($smallest / ($largest / $maxCount)) + 1 < $minCounts){
-				return null;
+			$calibrate = $maxCount - round($smallest / ($largest / $maxCount)) + 1 >= self::MIN_COUNTS;
+			if(!$calibrate && !$trial){
+				return [null, false];
 			}
 		}
+		//a trial also needs to know if fewer distinct counts fit a new sensitivity
+		$needFit = $trial;
 		for($divisor = 1; $divisor <= self::MAX_DIVISOR; ++$divisor){
 			$step = $smallest / $divisor;
 			if($step < self::MIN_STEP){
@@ -130,7 +145,7 @@ final class RotationGcd{
 			$maxCount = round($largest / $step);
 			$step = $largest / $maxCount;
 			//even a perfect fit can't give us more distinct counts than this
-			if($minCounts > 1 && $maxCount - round($smallest / $step) + 1 < $minCounts){
+			if(!$needFit && $maxCount - round($smallest / $step) + 1 < self::MIN_COUNTS){
 				continue;
 			}
 			$tolerance = max(0.00035, $step * 0.015);
@@ -146,10 +161,14 @@ final class RotationGcd{
 				$sum += $angle * $n;
 				$weight += $n * $n;
 			}
-			if(count($counts) >= $minCounts){
-				return $sum / $weight;
+			if(!$calibrate){
+				return [null, false];
+			}
+			$needFit = false;
+			if(count($counts) >= self::MIN_COUNTS){
+				return [$sum / $weight, false];
 			}
 		}
-		return null;
+		return [null, $needFit];
 	}
 }

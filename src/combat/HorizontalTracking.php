@@ -47,9 +47,8 @@ final class HorizontalTracking{
 				return false;
 			}
 		}else{
-			$turn = Angle::distance($yaw, $this->yaw);
-			$shift = Angle::distance($bearing, $this->bearing);
-			if($turn < 0.1 || $shift < 0.12 || ($x - $this->x) ** 2 + ($z - $this->z) ** 2 < 0.0025){
+			if(Angle::distance($yaw, $this->yaw) < 0.1 || Angle::distance($bearing, $this->bearing) < 0.12 ||
+				($x - $this->x) ** 2 + ($z - $this->z) ** 2 < 0.0025){
 				return false;
 			}
 			//a fresh turn must bring the crosshair closer than leaving the camera still

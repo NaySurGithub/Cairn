@@ -76,14 +76,9 @@ final class KillAuraCheck{
 			$this->evidence = $this->multiEvidence = 0;
 		}
 		//without evidence to invalidate, continuity only matters when an attack arrives
-		if($this->pending === null && $this->evidence === 0 && $this->targets === [] && $this->multiEvidence === 0){
-			$this->previous = $this->input;
-			$this->input = $frame;
-			return false;
-		}
 		$failed = false;
 		$last = $this->input;
-		if($last !== null){
+		if($last !== null && ($this->pending !== null || $this->evidence !== 0 || $this->multiEvidence !== 0)){
 			if(!$frame->follows($last)){
 				$this->reset();
 			}elseif($this->pending !== null){
@@ -93,8 +88,10 @@ final class KillAuraCheck{
 				$this->decay();
 			}
 		}
-		$this->targets = [];
-		$this->confirmed = null;
+		if($this->targets !== []){
+			$this->targets = [];
+			$this->confirmed = null;
+		}
 		$this->previous = $this->input;
 		$this->input = $frame;
 		return $failed;
@@ -126,7 +123,8 @@ final class KillAuraCheck{
 		$input = $frame->position;
 		$previous = $last->position;
 		$queue = $latency->getTransactions();
-		$gameMode = $queue->getConfirmed()->getGameMode();
+		$state = $queue->getConfirmed();
+		$gameMode = $state->getGameMode();
 		if($gameMode === GameMode::SPECTATOR || $gameMode === GameMode::SURVIVAL_VIEWER || $gameMode === GameMode::CREATIVE_VIEWER ||
 			($gameMode !== null && $gameMode !== GameMode::DEFAULT && ($gameMode === GameMode::CREATIVE) !== $player->isCreative(true))){
 			return false;
@@ -150,13 +148,12 @@ final class KillAuraCheck{
 			}
 			$this->confirmed = null;
 		}
-		$point = $queue->getConfirmed()->getActorPosition($id);
+		$point = $state->getActorPosition($id);
 		if($point === null || $queue->getSentActor($id) === null){
 			return false;
 		}
 		$box = TargetBox::relative($target, $point, $eyes, $previous, $input, 0.15);
-		$angle = $this->minimumAngle($box);
-		if($first === null && $angle <= $this->margin + $this->turn){
+		if($first === null && ($angle = $this->minimumAngle($box)) <= $this->margin + $this->turn){
 			$this->confirmed = $point;
 		}else{
 			if(!TargetBox::includeHistory($box, $point, $queue, $id, $nowNs)){
@@ -275,6 +272,9 @@ final class KillAuraCheck{
 		//behind the eyes, the widest corner gives the smallest possible angle
 		if($far < 0.0){
 			return rad2deg(atan2(hypot($side + $sideRadius, $up + $upRadius), $far));
+		}
+		if($far > 0.0 && $side <= $sideRadius && $up <= $upRadius){
+			return 0.0;
 		}
 		return rad2deg(atan2(hypot(max(0.0, $side - $sideRadius), max(0.0, $up - $upRadius)), $far));
 	}

@@ -102,7 +102,8 @@ final class ReachCheck{
 			return false;
 		}
 
-		$mode = $queue->getConfirmed()->getGameMode();
+		$state = $queue->getConfirmed();
+		$mode = $state->getGameMode();
 		$creative = $player->isCreative(true);
 		if($player->isSpectator() || $mode === GameMode::SPECTATOR || $mode === GameMode::CREATIVE_VIEWER ||
 			$mode === GameMode::SURVIVAL_VIEWER || ($mode !== null && $mode !== GameMode::DEFAULT && ($mode === GameMode::CREATIVE) !== $creative)){
@@ -123,21 +124,29 @@ final class ReachCheck{
 		$last = $this->previous->position;
 		$input = $this->input->position;
 		$origin = $this->origin;
-		if($input->distanceSquared($eyes) > 4.0 || $last->distanceSquared($eyes) > 9.0){
-			return false;
-		}
-		if(!is_finite($origin->x) || !is_finite($origin->y) || !is_finite($origin->z) || $origin->distanceSquared($input) > 1.0){
-			$origin = $input;
-		}
 		if($recovering && $this->beforeStall !== null){
 			$bounds = $bounds->addCoord($eyes->x - $this->beforeStall->x, $eyes->y - $this->beforeStall->y, $eyes->z - $this->beforeStall->z);
 		}
-		$bounds->minX -= max($eyes->x, $last->x, $input->x, $origin->x) - $eyes->x;
-		$bounds->minY -= max($eyes->y, $last->y, $input->y, $origin->y) - $eyes->y;
-		$bounds->minZ -= max($eyes->z, $last->z, $input->z, $origin->z) - $eyes->z;
-		$bounds->maxX += $eyes->x - min($eyes->x, $last->x, $input->x, $origin->x);
-		$bounds->maxY += $eyes->y - min($eyes->y, $last->y, $input->y, $origin->y);
-		$bounds->maxZ += $eyes->z - min($eyes->z, $last->z, $input->z, $origin->z);
+		$sameLast = $last->equals($input);
+		if($sameLast && $input->equals($eyes) && $origin->equals($input)){
+			$inputDistanceSquared = $originDistanceSquared = 0.0;
+		}else{
+			$inputDistanceSquared = $input->distanceSquared($eyes);
+			if($inputDistanceSquared > 4.0 || $last->distanceSquared($eyes) > 9.0){
+				return false;
+			}
+			$originDistanceSquared = $origin->distanceSquared($input);
+			if(!is_finite($originDistanceSquared) || $originDistanceSquared > 1.0){
+				$origin = $input;
+				$originDistanceSquared = 0.0;
+			}
+			$bounds->minX -= max($eyes->x, $last->x, $input->x, $origin->x) - $eyes->x;
+			$bounds->minY -= max($eyes->y, $last->y, $input->y, $origin->y) - $eyes->y;
+			$bounds->minZ -= max($eyes->z, $last->z, $input->z, $origin->z) - $eyes->z;
+			$bounds->maxX += $eyes->x - min($eyes->x, $last->x, $input->x, $origin->x);
+			$bounds->maxY += $eyes->y - min($eyes->y, $last->y, $input->y, $origin->y);
+			$bounds->maxZ += $eyes->z - min($eyes->z, $last->z, $input->z, $origin->z);
+		}
 
 		//the absolute error of a network float grows with distance from the world origin
 		$bounds->expand(self::precision($eyes->x), self::precision($eyes->y), self::precision($eyes->z));
@@ -147,9 +156,8 @@ final class ReachCheck{
 		$distance = sqrt($dx * $dx + $dy * $dy + $dz * $dz);
 
 		//a touch attack need not follow the crosshair. a missed ray alone isn't evidence of reach
-		if(!$recovering && $this->input->usesCrosshair() && $this->previous->yaw === $this->input->yaw &&
-			$this->previous->pitch === $this->input->pitch && $last->equals($input) &&
-			$origin->distanceSquared($input) < 0.000001 && $eyes->distanceSquared($input) < 0.000001){
+		if($sameLast && !$recovering && $this->previous->yaw === $this->input->yaw && $this->previous->pitch === $this->input->pitch &&
+			$originDistanceSquared < 0.000001 && $inputDistanceSquared < 0.000001 && $this->input->usesCrosshair()){
 			$distance = self::rayDistance($bounds, $player->getDirectionVector()) ?? $distance;
 		}
 		if(!is_finite($distance)){
@@ -157,17 +165,19 @@ final class ReachCheck{
 		}
 		if($distance <= $this->limit){
 			//distinguish a hit that only fits a historical position from a hit in the confirmed box
-			$confirmed = $queue->getConfirmed()->getActorPosition($id);
+			$confirmed = $state->getActorPosition($id);
 			if($confirmed === null || !self::inRange($confirmed, $eyes, $width, $height, $offset, $this->limit)){
 				return false;
 			}
 		}elseif($this->windowNs < self::DISPLAY_WINDOW_NS){
 			//test individual samples so positions from different ticks can't form a larger hitbox
+			$sameInput = $input->equals($eyes);
+			$sameOrigin = $origin->equals($input);
 			foreach($queue->getPreviousPositions($id, $nowNs, $this->windowNs, self::DISPLAY_WINDOW_NS) as $position){
 				if(self::inRange($position, $eyes, $width, $height, $offset, $this->limit) ||
-					self::inRange($position, $input, $width, $height, $offset, $this->limit) ||
-					self::inRange($position, $last, $width, $height, $offset, $this->limit) ||
-					self::inRange($position, $origin, $width, $height, $offset, $this->limit)){
+					(!$sameInput && self::inRange($position, $input, $width, $height, $offset, $this->limit)) ||
+					(!$sameLast && self::inRange($position, $last, $width, $height, $offset, $this->limit)) ||
+					(!$sameOrigin && self::inRange($position, $origin, $width, $height, $offset, $this->limit))){
 					++$this->delayed;
 					return false;
 				}
@@ -195,15 +205,28 @@ final class ReachCheck{
 	private static function rayDistance(AxisAlignedBB $box, Vector3 $direction) : ?float{
 		$near = 0.0;
 		$far = INF;
-		foreach([[$direction->x, $box->minX, $box->maxX], [$direction->y, $box->minY, $box->maxY], [$direction->z, $box->minZ, $box->maxZ]] as [$axis, $low, $high]){
-			if(abs($axis) < 1.0e-10){
+		for($axis = 0; $axis < 3; ++$axis){
+			if($axis === 0){
+				$d = $direction->x;
+				$low = $box->minX;
+				$high = $box->maxX;
+			}elseif($axis === 1){
+				$d = $direction->y;
+				$low = $box->minY;
+				$high = $box->maxY;
+			}else{
+				$d = $direction->z;
+				$low = $box->minZ;
+				$high = $box->maxZ;
+			}
+			if(abs($d) < 1.0e-10){
 				if($low > 0.0 || $high < 0.0){
 					return null;
 				}
 				continue;
 			}
-			$a = $low / $axis;
-			$b = $high / $axis;
+			$a = $low / $d;
+			$b = $high / $d;
 			$near = max($near, min($a, $b));
 			$far = min($far, max($a, $b));
 			if($near > $far){

@@ -94,6 +94,16 @@ final class ReachCheckTest extends TestCase{
 		self::assertFalse($this->attack());
 	}
 
+	public function testStationaryRayWithNegativeDirectionAndInvalidOrigin() : void{
+		$this->confirm(new Vector3(-1.7, 65.621, -2.70008));
+		$this->player->direction = new Vector3(-0.6, 1.0e-11, -0.8);
+		self::assertTrue($this->attack());
+		self::assertTrue($this->attack(origin: new Vector3(NAN, 65.62, 0)));
+		self::assertTrue($this->attack(origin: new Vector3(0, 65.62, INF)));
+		$this->player->direction = new Vector3(-1.0e-11, 0, -1.0);
+		self::assertFalse($this->attack());
+	}
+
 	public function testEyeHeightAndHumanNetworkOffset() : void{
 		$this->confirm(new Vector3(0, 65.621 + 1.62 + 3.0001, 0));
 		self::assertTrue($this->attack());
@@ -243,6 +253,27 @@ final class ReachCheckTest extends TestCase{
 		self::assertFalse($this->attack());
 		$this->latency->getTransactions()->reset(true);
 		self::assertFalse($this->attack());
+	}
+
+	public function testDelayedRetreatCanMatchAnyOneOfTheReportedPositions() : void{
+		$queue = $this->latency->getTransactions();
+		$queue->recordActor($this->id, new Vector3(0, 65.621, 3.45));
+		$this->latency->probe($this->connection->sendProbe(...), 0);
+		self::assertTrue($this->latency->acknowledge($this->connection->probeId ?? 0, 40_000_000));
+		$queue->recordActor($this->id, new Vector3(0, 65.621, 4.2));
+		$this->latency->probe($this->connection->sendProbe(...), 100_000_000);
+		self::assertTrue($this->latency->acknowledge($this->connection->probeId ?? 0, 140_000_000));
+		$this->now = 540_000_000;
+		$eyes = $this->player->getEyePos();
+		$near = $eyes->add(0, 0, 0.25);
+		foreach([[$eyes, $eyes, $eyes], [$near, $eyes, $eyes], [$eyes, $near, $eyes], [$eyes, $eyes, $near]] as $i => [$last, $input, $origin]){
+			$this->reach->reset();
+			$this->input(10, InputMode::MOUSE_KEYBOARD, $last, $this->now - 50_000_000);
+			$this->input(11, InputMode::MOUSE_KEYBOARD, $input, $this->now);
+			$this->reach->recordAttack($this->id, $origin, $this->now);
+			self::assertSame($i === 0, $this->reach->check(new AltayPlayer($this->player), AltayPlayer::actor($this->target), $this->latency, $this->now));
+		}
+		self::assertStringContainsString("1 measured, 3 uncertain, 3 delayed", $this->reach->getReport());
 	}
 
 	public function testNoFlagAcrossModeChangeOrRemoval() : void{

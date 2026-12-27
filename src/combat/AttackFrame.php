@@ -68,7 +68,10 @@ final readonly class AttackFrame{
 	}
 
 	public function turnFrom(self $last) : float{
-		return $this->yaw === $last->yaw && $this->pitch === $last->pitch ? 0.0 :
-			hypot(Angle::distance($this->yaw, $last->yaw), $this->pitch - $last->pitch);
+		if($this->yaw === $last->yaw){
+			return abs($this->pitch - $last->pitch);
+		}
+		$yaw = Angle::distance($this->yaw, $last->yaw);
+		return $this->pitch === $last->pitch ? $yaw : hypot($yaw, $this->pitch - $last->pitch);
 	}
 }

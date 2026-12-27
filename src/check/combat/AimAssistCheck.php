@@ -103,7 +103,8 @@ final class AimAssistCheck{
 	}
 
 	public function recordInput(int $tick, int $mode, float $yaw, float $pitch, Vector3 $position, int $nowNs) : void{
-		if(!is_finite($yaw) || !is_finite($pitch) || abs($pitch) >= 89.9 ||
+		$turned = $yaw !== $this->yaw || $pitch !== $this->pitch;
+		if(($turned && (!is_finite($yaw) || !is_finite($pitch) || abs($pitch) >= 89.9)) ||
 			!is_finite($position->x) || !is_finite($position->y) || !is_finite($position->z)){
 			$this->reset();
 			return;
@@ -111,7 +112,7 @@ final class AimAssistCheck{
 		if($this->mode !== $mode || $tick !== $this->tick + 1 || $nowNs - $this->inputNs > 500_000_000){
 			$this->reset();
 			$this->mode = $mode;
-		}elseif($yaw === $this->yaw && $pitch === $this->pitch){
+		}elseif(!$turned){
 			$this->stopped = $this->turnSquared >= 9.0;
 			$this->turnSquared = 0.0;
 			if($this->pendingHit && !$this->gcd->isRecalibrating()){
@@ -131,7 +132,7 @@ final class AimAssistCheck{
 			}else{
 				$step = $this->gcd->getStep();
 				$irregular = $this->gcd->record($dx, $dy, $mode === InputMode::MOUSE_KEYBOARD);
-				if(!$this->gcd->isRecalibrating()){
+				if($this->pendingHit && !$this->gcd->isRecalibrating()){
 					$this->pendingHit = false;
 				}
 				if($step !== $this->gcd->getStep()){

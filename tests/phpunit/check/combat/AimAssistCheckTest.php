@@ -53,6 +53,36 @@ final class AimAssistCheckTest extends TestCase{
 		self::assertTrue($gcd->record(0.55, 0.0));
 	}
 
+	public function testRegularSingleAxisTurnsUseTheCurrentStepAfterReset() : void{
+		$gcd = new RotationGcd();
+		foreach([0.2, 0.05] as $step){
+			$gcd->reset();
+			for($i = 0; $i < 48; ++$i){
+				self::assertFalse($gcd->record($step * (1 + $i % 5), 0.0));
+			}
+			self::assertEqualsWithDelta($step, $gcd->getStep() ?? 0.0, 0.00001);
+			self::assertSame($step === 0.05, $gcd->record(0.0, 0.205));
+		}
+	}
+
+	public function testTrialDistinguishesSparseCountsFromContinuousTurns() : void{
+		$gcd = new RotationGcd();
+		for($i = 0; $i < 24; ++$i){
+			$gcd->record(0.15 * (1 + $i % 5), 0.0);
+		}
+		$step = $gcd->getStep();
+		self::assertNotNull($step);
+		for($i = 0; $i < 24; ++$i){
+			$gcd->record(0.225, 0.0);
+			self::assertTrue($gcd->isRecalibrating());
+		}
+		for($i = 1; $i <= 12; ++$i){
+			$gcd->record(0.007, 0.019);
+			self::assertSame($i < 4, $gcd->isRecalibrating());
+		}
+		self::assertSame($step, $gcd->getStep());
+	}
+
 	public function testContinuousOffGridTurnsDuringCombat() : void{
 		$target = new SimulatedPlayer("Target");
 		$eye = new Vector3(0, 65.62, 0);

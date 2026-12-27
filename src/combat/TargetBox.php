@@ -8,26 +8,28 @@ use cairn\network\TransactionQueue;
 use cairn\state\Actor;
 use pocketmine\math\AxisAlignedBB;
 use pocketmine\math\Vector3;
+use function abs;
+use function max;
+use function min;
 
 /** @internal */
 final class TargetBox{
 	private function __construct(){}
 
 	public static function relative(Actor $target, Vector3 $point, Vector3 $eyes, Vector3 $previous, Vector3 $input, float $margin) : AxisAlignedBB{
-		$box = new AxisAlignedBB($point->x, $point->y, $point->z, $point->x, $point->y, $point->z);
 		$size = $target->size;
 		$offset = $target->networkOffset;
 		$padding = $margin + max(abs($eyes->x), abs($eyes->y), abs($eyes->z)) / 4_194_304.0;
 		$radius = $size->getWidth() * 0.5 + $padding;
-		$box->expand($radius, $padding, $radius);
 		//allow every combination of visible target position and eye position during this step
-		$box->minX -= max($eyes->x, $previous->x, $input->x);
-		$box->minY -= max($eyes->y, $previous->y, $input->y) + $offset;
-		$box->minZ -= max($eyes->z, $previous->z, $input->z);
-		$box->maxX -= min($eyes->x, $previous->x, $input->x);
-		$box->maxY += $size->getHeight() - min($eyes->y, $previous->y, $input->y) - $offset;
-		$box->maxZ -= min($eyes->z, $previous->z, $input->z);
-		return $box;
+		return new AxisAlignedBB(
+			$point->x - $radius - max($eyes->x, $previous->x, $input->x),
+			$point->y - $padding - (max($eyes->y, $previous->y, $input->y) + $offset),
+			$point->z - $radius - max($eyes->z, $previous->z, $input->z),
+			$point->x + $radius - min($eyes->x, $previous->x, $input->x),
+			$point->y + $padding + ($size->getHeight() - min($eyes->y, $previous->y, $input->y) - $offset),
+			$point->z + $radius - min($eyes->z, $previous->z, $input->z)
+		);
 	}
 
 	public static function includeHistory(AxisAlignedBB $box, Vector3 $point, TransactionQueue $queue, int $id, int $nowNs) : bool{

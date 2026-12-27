@@ -69,6 +69,19 @@ final class KillAuraCheckTest extends TestCase{
 		self::assertTrue($this->attack());
 	}
 
+	public function testGapAfterAlignedAttackDoesNotCarryThePreviousTarget() : void{
+		$this->confirm(new Vector3(0, 65.621, 2.5));
+		$this->input();
+		$this->input();
+		self::assertFalse($this->attack());
+		++$this->sequence;
+		self::assertFalse($this->input(180));
+		self::assertFalse($this->attack());
+		self::assertFalse($this->input(180));
+		self::assertTrue($this->attack());
+		self::assertStringContainsString("1 measured, 0 outside view, 1 uncertain", $this->check->getReport());
+	}
+
 	/** @return iterable<string, array{int, bool}> */
 	public static function targets() : iterable{
 		foreach([InputMode::MOUSE_KEYBOARD, InputMode::GAME_PAD, InputMode::TOUCHSCREEN] as $mode){

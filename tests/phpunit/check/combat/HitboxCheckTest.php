@@ -156,6 +156,17 @@ final class HitboxCheckTest extends TestCase{
 		self::assertStringContainsString("0 misses", $this->check->getReport());
 	}
 
+	public function testStationaryConfirmationUsesTheHistoricalBox() : void{
+		$this->confirm(1.0);
+		$this->latency->getTransactions()->recordActor($this->target->getId(), new Vector3(0.45, 65.621, 2.5));
+		$this->input();
+		$this->input();
+		self::assertTrue($this->attack());
+		self::assertFalse($this->input());
+		self::assertStringContainsString("1/6 evidence", $this->check->getReport());
+		self::assertSame("0.04998 blocks outside", $this->check->getMeasurement());
+	}
+
 	public function testAmbiguousFramesNeverAddEvidence() : void{
 		$this->input();
 		$this->input();
