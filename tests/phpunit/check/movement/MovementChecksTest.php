@@ -405,6 +405,38 @@ final class MovementChecksTest extends TestCase{
 		self::assertSame(FlyCheck::NAME, $this->input($tick, 0.0, 0.0, false));
 	}
 
+	public function testHigherJumpChangesTheApexForOnlyTheCurrentArc() : void{
+		$fly = new FlyCheck();
+		for($tick = 1; $tick <= 8; ++$tick){
+			self::assertFalse($fly->record(0.42, $tick === 3 ? 0.9 : 0.42, false, 0.0));
+		}
+		$fly->reset();
+		for($tick = 1; $tick <= 7; ++$tick){
+			self::assertSame($tick === 7, $fly->record(0.42, 0.42, false, 0.0));
+		}
+	}
+
+	public function testSpeedExcessCanOutlastTheConsecutiveSteps() : void{
+		$speed = new SpeedCheck();
+		self::assertFalse($speed->record(0.75 ** 2, 0.13, 0.0, 0.0));
+		self::assertFalse($speed->record(0.29 ** 2, 0.13, 0.0, 0.0));
+		self::assertFalse($speed->isWithinLimit());
+		for($tick = 1; $tick <= 4; ++$tick){
+			self::assertSame($tick === 4, $speed->record(0.31 ** 2, 0.13, 0.0, 0.0));
+		}
+	}
+
+	public function testSpeedMomentumExpiresAfterSixteenLowerInputs() : void{
+		$speed = new SpeedCheck();
+		$speed->record(0.5 ** 2, 0.26, 0.0, 0.0);
+		for($tick = 1; $tick <= 16; ++$tick){
+			$speed->record(0.5 ** 2, 0.13, 0.0, 0.0);
+			self::assertTrue($speed->isWithinLimit());
+		}
+		$speed->record(0.5 ** 2, 0.13, 0.0, 0.0);
+		self::assertFalse($speed->isWithinLimit());
+	}
+
 	public function testRepeatedAirJumpsOnlyFlagAirJumpAfterTheGravityStep() : void{
 		foreach([0.42, 0.52, 0.72] as $jump){
 			$this->checks->reset();

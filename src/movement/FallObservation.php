@@ -9,6 +9,7 @@ use cairn\check\movement\NoFallMotionCheck;
 use cairn\movement\fall\FallDamage;
 use cairn\movement\fall\FallMovement;
 use cairn\movement\fall\FallTerrain;
+use cairn\network\AcknowledgedState;
 use cairn\network\LatencyTracker;
 use cairn\network\TransactionQueue;
 use cairn\state\EffectIds;
@@ -25,8 +26,8 @@ use function max;
 use function min;
 
 final class FallObservation{
-	/** @var array{Input, int}|null */
-	private ?array $pending = null;
+	private ?Input $pending = null;
+	private int $pendingNs = 0;
 	private ?Position $previous = null;
 	private int $exemptUntil = 0;
 	private int $levelFrames = 0;
@@ -52,7 +53,7 @@ final class FallObservation{
 			$this->reset();
 			return;
 		}
-		[$input] = $this->pending;
+		$input = $this->pending;
 		$feet = $player->getPosition();
 		if($this->previous !== null && $this->previous->world === $feet->world && $this->previous->y > $feet->y &&
 			$player->getOffsetPosition($feet)->distanceSquared($input->position) <= 0.0001){
@@ -73,16 +74,16 @@ final class FallObservation{
 			}
 			return null;
 		}
-		if($this->pending !== null && $this->pending[0]->position->y === $input->position->y &&
-			$input->tick - $this->pending[0]->tick === 1){
-			if(++$this->levelInputs >= 5){
-				if($this->levelInputs === 5){
-					$this->reset();
-					$this->levelInputs = 5;
-				}else{
-					$this->levelInputs = 6;
-				}
-				$this->pending = [$input, $nowNs];
+		$previousInput = $this->pending;
+		if($previousInput !== null && $previousInput->position->y === $input->position->y &&
+			$input->tick - $previousInput->tick === 1){
+			if($this->levelInputs < 5 && ++$this->levelInputs === 5){
+				$this->reset();
+				$this->levelInputs = 5;
+			}
+			if($this->levelInputs === 5){
+				$this->pending = $input;
+				$this->pendingNs = $nowNs;
 				return null;
 			}
 		}else{
@@ -91,26 +92,22 @@ final class FallObservation{
 
 		$queue = $latency->getTransactions();
 		$state = $queue->getConfirmed();
-		$effectNs = $nowNs - ($latency->getRttNs($nowNs) ?? 0) - $latency->getJitterAllowanceNs($nowNs);
 		$mode = $state->getGameMode();
 		if($queue->hasUnsettledFallState() ||
 			$mode === GameMode::CREATIVE || $mode === GameMode::SPECTATOR || $mode === GameMode::CREATIVE_VIEWER ||
-			$mode === GameMode::SURVIVAL_VIEWER || $state->getEffectAmplifier(EffectIds::LEVITATION, $effectNs) !== null ||
-			$state->getEffectAmplifier(EffectIds::SLOW_FALLING, $effectNs) !== null ||
-			$state->getEffectAmplifier(EffectIds::JUMP_BOOST, $effectNs) !== null ||
-			$state->getEffectAmplifier(EffectIds::RESISTANCE, $effectNs) !== null){
+			$mode === GameMode::SURVIVAL_VIEWER || ($state->hasEffects() && self::hasFallEffect($state, $latency, $nowNs))){
 			if($this->pending !== null || $this->previous !== null){
 				$this->reset();
 			}
 			return null;
 		}
 
-		$pending = $this->pending;
-		$this->pending = [$input, $nowNs];
-		if($pending === null){
+		$receivedNs = $this->pendingNs;
+		$this->pending = $input;
+		$this->pendingNs = $nowNs;
+		if($previousInput === null){
 			return null;
 		}
-		[$previousInput, $receivedNs] = $pending;
 		$feet = $player->getPosition();
 		if(!$feet->isValid() || $input->tick - $previousInput->tick !== 1 ||
 			$player->getOffsetPosition($feet)->distanceSquared($previousInput->position) > 0.0001){
@@ -149,25 +146,37 @@ final class FallObservation{
 		};
 	}
 
+	private static function hasFallEffect(AcknowledgedState $state, LatencyTracker $latency, int $nowNs) : bool{
+		$effectNs = $nowNs - ($latency->getRttNs($nowNs) ?? 0) - $latency->getJitterAllowanceNs($nowNs);
+		return $state->getEffectAmplifier(EffectIds::LEVITATION, $effectNs) !== null ||
+			$state->getEffectAmplifier(EffectIds::SLOW_FALLING, $effectNs) !== null ||
+			$state->getEffectAmplifier(EffectIds::JUMP_BOOST, $effectNs) !== null ||
+			$state->getEffectAmplifier(EffectIds::RESISTANCE, $effectNs) !== null;
+	}
+
 	private static function terrain(Position $from, Position $feet, Size $size, TransactionQueue $queue, int $nowNs) : FallTerrain{
-		if($feet->world !== $from->world || $feet->distanceSquared($from) > 21.0 || $size->getWidth() <= 0 ||
-			$size->getWidth() > 2.0 || $size->getHeight() <= 0 || $size->getHeight() > 4.0){
+		$width = $size->getWidth();
+		$height = $size->getHeight();
+		if($feet->world !== $from->world || $feet->distanceSquared($from) > 21.0 ||
+			$width <= 0 || $width > 2.0 || $height <= 0 || $height > 4.0){
 			return FallTerrain::UNKNOWN;
 		}
 		$world = $feet->getWorld();
-		$radius = $size->getWidth() * 0.5;
+		$radius = $width * 0.5;
 		$pad = $radius + 0.08;
 		$sweep = new AxisAlignedBB(
 			min($from->x, $feet->x) - $pad, min($from->y, $feet->y) - 0.18, min($from->z, $feet->z) - $pad,
-			max($from->x, $feet->x) + $pad, max($from->y, $feet->y) + $size->getHeight() + 0.15, max($from->z, $feet->z) + $pad
+			max($from->x, $feet->x) + $pad, max($from->y, $feet->y) + $height + 0.15, max($from->z, $feet->z) + $pad
 		);
+		$xMin = (int) floor($sweep->minX);
 		$xMax = (int) floor($sweep->maxX);
 		$yMin = (int) floor($sweep->minY);
 		$yMax = (int) floor($sweep->maxY);
+		$zMin = (int) floor($sweep->minZ);
 		$zMax = (int) floor($sweep->maxZ);
-		for($x = (int) floor($sweep->minX); $x <= $xMax; ++$x){
-			for($z = (int) floor($sweep->minZ); $z <= $zMax; ++$z){
-				if(!$world->isChunkLoaded($x >> 4, $z >> 4)){
+		for($x = $xMin; $x <= $xMax; ++$x){
+			for($z = $zMin; $z <= $zMax; ++$z){
+				if(($x === $xMin || ($x & 15) === 0) && ($z === $zMin || ($z & 15) === 0) && !$world->isChunkLoaded($x >> 4, $z >> 4)){
 					return FallTerrain::UNKNOWN;
 				}
 				for($y = $yMin; $y <= $yMax; ++$y){
@@ -184,6 +193,9 @@ final class FallObservation{
 		if($boxes === null){
 			return FallTerrain::UNKNOWN;
 		}
+		if($boxes === []){
+			return FallTerrain::CLEAR;
+		}
 		$under = new AxisAlignedBB($feet->x - $radius, $feet->y - 0.04, $feet->z - $radius,
 			$feet->x + $radius, $feet->y + 0.04, $feet->z + $radius);
 		foreach($boxes as $box){
@@ -191,6 +203,6 @@ final class FallObservation{
 				return FallTerrain::SUPPORTED;
 			}
 		}
-		return $boxes === [] ? FallTerrain::CLEAR : FallTerrain::NEAR_CONTACT;
+		return FallTerrain::NEAR_CONTACT;
 	}
 }

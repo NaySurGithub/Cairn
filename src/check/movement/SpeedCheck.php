@@ -16,6 +16,7 @@ final class SpeedCheck{
 	private float $distance = 0.0;
 	private float $limit = 0.0;
 	private float $peakSpeed = 0.0;
+	private float $baseLimit = 0.0;
 	private int $carryTicks = 0;
 
 	public function reset(bool $clearMomentum = false) : void{
@@ -29,21 +30,27 @@ final class SpeedCheck{
 
 	public function record(float $horizontalSquared, float $attribute, float $impulse, float $precision) : bool{
 		//momentum can outlast a speed effect
-		if($attribute >= $this->peakSpeed || $this->carryTicks === 0){
+		if($this->carryTicks === 0 || $attribute > $this->peakSpeed){
 			$this->peakSpeed = $attribute;
+			//on ordinary ground, 0.546 of the previous movement carries over
+			$this->baseLimit = max(0.13, $attribute) / (1.0 - 0.546) + 0.016;
+			$this->carryTicks = 16;
+		}elseif($attribute === $this->peakSpeed){
 			$this->carryTicks = 16;
 		}else{
 			--$this->carryTicks;
 		}
 
-		//on ordinary ground, 0.546 of the previous movement carries over
-		$base = max(0.13, $this->peakSpeed) / (1.0 - 0.546);
-		$this->limit = $base + 0.016 + $impulse + $precision;
+		$this->limit = $this->baseLimit + $impulse + $precision;
 		$this->distance = sqrt($horizontalSquared);
 		$excess = $this->distance - $this->limit;
 		if($excess <= 0.0){
-			$this->excess = max(0.0, $this->excess + $excess - 0.025);
-			$this->overLimit = max(0, $this->overLimit - 1);
+			if($this->excess > 0.0){
+				$this->excess = max(0.0, $this->excess + $excess - 0.025);
+			}
+			if($this->overLimit > 0){
+				--$this->overLimit;
+			}
 			return false;
 		}
 

@@ -223,6 +223,32 @@ final class VelocityChecksTest extends TestCase{
 		}
 	}
 
+	public function testOneDisagreeingAxisFallsBackToTheEntireServerDelta() : void{
+		$id = $this->send(new Vector3(0.4, 0.4, 0));
+		for($tick = 1; $tick < 40; ++$tick){
+			$this->now += 50_000_000;
+			self::assertSame([], $this->move(0, 0));
+		}
+		$this->now += 50_000_000;
+		$this->ack($id);
+		$feet = new Vector3(0.4, 64.4, 0);
+		$reported = $this->player->getOffsetPosition($feet)->add(0.00004, 0.00004, 0.00011);
+		$input = new SimulatedInput(++$this->sequence, testPosition: $reported);
+		self::assertSame([], $this->checks->recordInput(new AltayPlayer($this->player), InputPacket::read($input), $this->latency, $this->sequence, $this->now));
+		$this->player->feet = $feet;
+		$this->player->grounded = false;
+		$dy = 0.4;
+		for($tick = 1; $tick <= 5; ++$tick){
+			$this->now += 50_000_000;
+			$dy = ($dy - 0.08) * 0.98;
+			self::assertSame([], $this->move(0.4 * 0.91 ** $tick, $dy));
+		}
+		$measurement = $this->checks->getLastMeasurement();
+		self::assertNotNull($measurement);
+		self::assertSame(0.4, $measurement->horizontal[0]);
+		self::assertSame(64.4 - 64.0, $measurement->vertical);
+	}
+
 	private static function float32(float $value) : float{
 		$decoded = unpack("g", pack("g", $value));
 		if($decoded === false || !is_float($decoded[1])){

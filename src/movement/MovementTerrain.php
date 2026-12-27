@@ -22,7 +22,8 @@ final class MovementTerrain{
 	public static function inspect(Position $feet, Size $size, bool $checkCeiling = false) : int{
 		$world = $feet->getWorld();
 		$radius = $size->getWidth() * 0.5;
-		if($radius > 1.0 || $size->getHeight() > 4.0){
+		$height = $size->getHeight();
+		if($radius > 1.0 || $height > 4.0){
 			return self::UNKNOWN;
 		}
 		$minX = (int) floor($feet->x - $radius);
@@ -30,12 +31,13 @@ final class MovementTerrain{
 		$minZ = (int) floor($feet->z - $radius);
 		$maxZ = (int) floor($feet->z + $radius);
 		$minY = (int) floor($feet->y - 0.2);
-		$head = $feet->y + $size->getHeight();
+		$head = $feet->y + $height;
 		$maxY = (int) floor($head + ($checkCeiling ? 0.25 : 0.0));
 		$result = self::NORMAL;
 		for($x = $minX; $x <= $maxX; ++$x){
 			for($z = $minZ; $z <= $maxZ; ++$z){
-				if(!$world->isChunkLoaded($x >> 4, $z >> 4)){
+				//only the first column in each chunk needs a load check
+				if(($x === $minX || ($x & 15) === 0) && ($z === $minZ || ($z & 15) === 0) && !$world->isChunkLoaded($x >> 4, $z >> 4)){
 					return self::UNKNOWN;
 				}
 				for($y = $minY; $y <= $maxY; ++$y){
@@ -43,10 +45,13 @@ final class MovementTerrain{
 					if($block === null){
 						return self::UNKNOWN;
 					}
-					if($block->terrain === self::BOUNCE){
+					$terrain = $block->terrain;
+					if($terrain === self::BOUNCE){
 						return self::BOUNCE;
 					}
-					$result = max($result, $block->terrain);
+					if($terrain > $result){
+						$result = $terrain;
+					}
 					if($checkCeiling && $y >= $head - 0.01 && $block->solid && $result === self::NORMAL){
 						//a low ceiling allows repeated sprint jumps
 						$result = self::SLIPPERY;

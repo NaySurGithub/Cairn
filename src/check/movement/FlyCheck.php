@@ -16,6 +16,8 @@ final class FlyCheck{
 	private int $airTicks = 0;
 	private float $rise = 0.0;
 	private float $jump = 0.0;
+	private int $apex = 0;
+	private float $height = 0.0;
 	private int $abovePeak = 0;
 	private int $suspended = 0;
 	private ?float $previous = null;
@@ -32,20 +34,22 @@ final class FlyCheck{
 
 	public function record(float $dy, float $jump, bool $slowFalling, float $precision) : bool{
 		++$this->airTicks;
-		$this->jump = max($this->jump, 0.42, $jump);
 		$this->rise = max(0.0, $this->rise + $dy);
 
 		//ignoring drag gives an upper bound on the height of a jump
-		$apex = (int) ceil($this->jump / 0.08);
-		$height = $apex * $this->jump - 0.04 * $apex * ($apex - 1);
-		if($this->rise > $height + 0.18 + $precision){
+		if($this->jump === 0.0 || $jump > $this->jump){
+			$this->jump = max(0.42, $jump);
+			$this->apex = (int) ceil($this->jump / 0.08);
+			$this->height = $this->apex * $this->jump - 0.04 * $this->apex * ($this->apex - 1);
+		}
+		if($this->rise > $this->height + 0.18 + $precision){
 			++$this->abovePeak;
 		}else{
 			$this->abovePeak = 0;
 		}
 
-		if($this->airTicks > $apex + 4){
-			$fall = $slowFalling ? 0.018 : min(0.45, 0.06 * ($this->airTicks - $apex - 3));
+		if($this->airTicks > $this->apex + 4){
+			$fall = $slowFalling ? 0.018 : min(0.45, 0.06 * ($this->airTicks - $this->apex - 3));
 			if($dy > -$fall + $precision){
 				++$this->suspended;
 			}else{

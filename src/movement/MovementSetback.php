@@ -12,7 +12,6 @@ use cairn\state\Size;
 use pocketmine\math\AxisAlignedBB;
 use pocketmine\math\Vector3;
 use function abs;
-use function array_shift;
 use function count;
 use function floor;
 use function sprintf;
@@ -21,8 +20,9 @@ final class MovementSetback{
 	private const HISTORY_SIZE = 8;
 	private const COOLDOWN_NS = 750_000_000;
 
-	/** @var list<Position> */
+	/** @var Position[] */
 	private array $ground = [];
+	private int $lastGround = -1;
 	private ?Position $takeoff = null;
 	private float $fallDistance = 0.0;
 	private ?int $pendingNs = null;
@@ -35,6 +35,7 @@ final class MovementSetback{
 
 	public function reset() : void{
 		$this->ground = [];
+		$this->lastGround = -1;
 		$this->takeoff = null;
 		$this->pendingNs = null;
 		$this->expected = null;
@@ -42,14 +43,12 @@ final class MovementSetback{
 	}
 
 	public function recordGround(Position $feet, bool $initial = false) : void{
-		$last = $this->ground[count($this->ground) - 1] ?? null;
+		$last = $this->ground[$this->lastGround] ?? null;
 		if($last !== null && ($initial || ($last->world === $feet->world && $last->equals($feet)))){
 			return;
 		}
-		if(count($this->ground) >= self::HISTORY_SIZE){
-			array_shift($this->ground);
-		}
-		$this->ground[] = $feet;
+		$this->lastGround = ($this->lastGround + 1) % self::HISTORY_SIZE;
+		$this->ground[$this->lastGround] = $feet;
 	}
 
 	public function recordJump(?Position $from, float $fallDistance = 0.0) : void{
@@ -119,8 +118,9 @@ final class MovementSetback{
 		$position = $useTakeoff && $this->takeoff !== null ?
 			self::destination($player, $this->takeoff, $size, $queue, $nowNs, false) : null;
 		$air = $position !== null;
-		for($i = count($this->ground) - 1; $position === null && $i >= 0; --$i){
-			$position = self::destination($player, $this->ground[$i], $size, $queue, $nowNs, true);
+		for($age = 0; $position === null && $age < count($this->ground); ++$age){
+			$index = ($this->lastGround + self::HISTORY_SIZE - $age) % self::HISTORY_SIZE;
+			$position = self::destination($player, $this->ground[$index], $size, $queue, $nowNs, true);
 		}
 		if($position === null){
 			return false;
@@ -128,18 +128,21 @@ final class MovementSetback{
 
 		//teleport fires the session reset synchronously. keep the verified ground for a second jump
 		$ground = $this->ground;
+		$lastGround = $this->lastGround;
 		$fallDistance = $this->fallDistance;
 		if(!$player->teleport(clone $position)){
 			return false;
 		}
-		if($player->getPosition()->world === $position->world && $player->getPosition()->distanceSquared($position) < 0.000001){
+		$actual = $player->getPosition();
+		if($actual->world === $position->world && $actual->distanceSquared($position) < 0.000001){
 			$this->ground = $ground;
+			$this->lastGround = $lastGround;
 			if($air){
 				$player->setFallDistance($fallDistance);
 			}
 		}
 		$this->takeoff = null;
-		$this->expected = $player->getOffsetPosition($player->getPosition());
+		$this->expected = $player->getOffsetPosition($actual);
 		$this->lastSyncNs = $nowNs;
 		$this->pendingNs = $nowNs;
 		++$this->sent;

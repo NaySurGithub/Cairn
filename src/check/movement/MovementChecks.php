@@ -158,7 +158,7 @@ final class MovementChecks{
 		$this->tick = $tick;
 		$this->inputNs = $nowNs;
 		$this->grounded = $grounded;
-		if($grounded){
+		if($grounded && !$wasGrounded){
 			$this->takeoffJump = 0.0;
 		}
 		$this->last = $feet;
@@ -229,9 +229,9 @@ final class MovementChecks{
 		}
 		++$this->samples;
 		$terrain = MovementTerrain::NORMAL;
+		$size = null;
 		//check takeoff and fast movement immediately, then sample ordinary jumps every four inputs
-		$inspect = $grounded ? $horizontal > 0.09 : $wasGrounded || $horizontal > 0.1764 || ($dy > -0.5 && ($tick & 3) === ($player->getId() & 3));
-		if($inspect){
+		if($grounded ? $horizontal > 0.09 : $wasGrounded || $horizontal > 0.1764 || ($dy > -0.5 && ($tick & 3) === ($player->getId() & 3))){
 			$size = $player->getSize();
 			$terrain = MovementTerrain::inspect($feet, $size, $dy > 0.0 && $horizontal > 0.09);
 			if($wasGrounded && !$grounded){
@@ -245,22 +245,26 @@ final class MovementChecks{
 			}
 		}
 		//the input reflecting an effect can arrive a round trip after we sent it
-		$effectNs = $state->hasEffects() ? $nowNs - ($latency->getRttNs($nowNs) ?? 0) - $latency->getJitterAllowanceNs($nowNs) : $nowNs;
+		$effectNs = $state->hasEffects() ? $nowNs - ($latency->getRttNs($nowNs) ?? 0) - $latency->getJitterAllowanceNs($nowNs) : null;
 		$speed = false;
 		//the landing segment still includes air travel. allow two more inputs for momentum
 		if($grounded && !$wasGrounded){
 			$this->skipSpeed = max($this->skipSpeed, 3);
 		}
 		if(!$grounded || $this->skipSpeed > 0){
-			$this->skipSpeed = max(0, $this->skipSpeed - 1);
+			if($this->skipSpeed > 0){
+				--$this->skipSpeed;
+			}
 			$this->speed?->reset(!$grounded);
 		}else{
 			if($this->speed !== null){
 				$attribute = max($player->getMovementSpeed(), $state->getAttribute(Attribute::MOVEMENT_SPEED) ?? 0.0);
-				$level = ($state->getEffectAmplifier(EffectIds::SPEED, $effectNs) ?? -1) + 1;
-				$attribute = max($attribute, 0.13 * (1.0 + 0.2 * $level));
+				$minimum = 0.13;
+				if($effectNs !== null && ($amplifier = $state->getEffectAmplifier(EffectIds::SPEED, $effectNs)) !== null){
+					$minimum *= 1.0 + 0.2 * ($amplifier + 1);
+				}
 				$precision = max(abs($feet->x), abs($feet->z)) / 8_388_608.0;
-				$speed = $this->speed->record($horizontal, $attribute, $this->horizontalImpulse, $precision);
+				$speed = $this->speed->record($horizontal, max($attribute, $minimum), $this->horizontalImpulse, $precision);
 			}
 			//grounded steps over liquid would evict the bank before Jesus can flag
 			if($this->motionTicks === 0 && ($this->speed?->isWithinLimit() ?? true) && !$this->jesus?->isOverLiquid()){
@@ -268,12 +272,16 @@ final class MovementChecks{
 			}
 		}
 		if($grounded || $this->skipFly > 0 || $this->verticalTicks > 0 || !$player->hasGravity() ||
-			$player->getAllowFlight() || $state->getEffectAmplifier(EffectIds::LEVITATION, $effectNs) !== null){
-			$this->skipFly = max(0, $this->skipFly - 1);
-			$this->resetVertical();
+			$player->getAllowFlight() || ($effectNs !== null && $state->getEffectAmplifier(EffectIds::LEVITATION, $effectNs) !== null)){
+			if($this->skipFly > 0){
+				--$this->skipFly;
+			}
+			if($this->verticalActive){
+				$this->resetVertical();
+			}
 		}elseif($this->airJump !== null){
 			$this->verticalActive = true;
-			$level = ($state->getEffectAmplifier(EffectIds::JUMP_BOOST, $effectNs) ?? -1) + 1;
+			$level = $effectNs !== null ? ($state->getEffectAmplifier(EffectIds::JUMP_BOOST, $effectNs) ?? -1) + 1 : 0;
 			$jump = max($player->getJumpVelocity(), 0.42 + 0.1 * $level);
 			$precision = abs($feet->y) / 8_388_608.0;
 			$airJump = $this->airJump->record($dy, $jump, $precision);
@@ -292,11 +300,11 @@ final class MovementChecks{
 				//the second arc has its own apex and fall time
 				$this->fly?->reset();
 			}
-			$slow = $state->getEffectAmplifier(EffectIds::SLOW_FALLING, $effectNs) !== null;
+			$slow = $effectNs !== null && $state->getEffectAmplifier(EffectIds::SLOW_FALLING, $effectNs) !== null;
 			$fly = $this->fly?->record($dy, max($this->takeoffJump, $jump), $slow, $precision) ?? false;
 			if($pending || $airJump || $fly){
-				$size = $player->getSize();
-				if(!$inspect){
+				if($size === null){
+					$size = $player->getSize();
 					$terrain = MovementTerrain::inspect($feet, $size);
 				}
 				$queue = $latency->getTransactions();

@@ -97,10 +97,8 @@ final class VelocityChecks{
 			return;
 		}
 		$this->lastAck = $sent;
-		foreach($this->pending as $time => [$motion, $start]){
-			if($time > $sent){
-				break;
-			}
+		while(($time = array_key_first($this->pending)) !== null && $time <= $sent){
+			[$motion, $start] = $this->pending[$time];
 			unset($this->pending[$time]);
 			if(!$state->hasMotion($motion)){
 				++$this->uncertain;
@@ -135,21 +133,33 @@ final class VelocityChecks{
 		$feet = $player->getPosition();
 		$from = $this->from;
 		if($from !== null && $this->reported !== null){
+			$elapsed = $nowNs - $this->lastInputNs;
+			$dx = $feet->x - $from->x;
+			$dy = $feet->y - $from->y;
+			$dz = $feet->z - $from->z;
 			//the preceding input must actually have been accepted by the server
 			if($sequence !== $this->lastSequence + 1 || $from->world !== $feet->world ||
-				$nowNs - $this->lastInputNs > 250_000_000 + $latency->getJitterAllowanceNs($nowNs) ||
-				$player->getOffsetPosition($feet)->distanceSquared($this->reported) > 0.0001 ||
-				$from->distanceSquared($feet) > 16.0){
+				($elapsed > 250_000_000 && $elapsed > 250_000_000 + $latency->getJitterAllowanceNs($nowNs)) ||
+				$dx * $dx + $dy * $dy + $dz * $dz > 16.0 ||
+				$player->getOffsetPosition($feet)->distanceSquared($this->reported) > 0.0001){
 				$this->discard();
 				return [];
 			}
-			$delta = $feet->subtractVector($from);
-			$raw = $this->previousReported === null ? null : $this->reported->subtractVector($this->previousReported);
 			//NOTE: retain sub-millimetre motion only when both inputs agree with the rounded server positions
-			if($raw !== null && max(abs($raw->x - $delta->x), abs($raw->y - $delta->y), abs($raw->z - $delta->z)) > 0.000101){
-				$raw = null;
+			$previous = $this->previousReported;
+			$raw = false;
+			if($previous !== null){
+				$rx = $this->reported->x - $previous->x;
+				$ry = $this->reported->y - $previous->y;
+				$rz = $this->reported->z - $previous->z;
+				$raw = max(abs($rx - $dx), abs($ry - $dy), abs($rz - $dz)) <= 0.000101;
+				if($raw){
+					$dx = $rx;
+					$dy = $ry;
+					$dz = $rz;
+				}
 			}
-			$this->samples[$this->lastSequence] = new VelocitySample($from, $raw ?? $delta, $raw !== null, $this->grounded, $this->steering, $this->jumping);
+			$this->samples[$this->lastSequence] = new VelocitySample($from, new Vector3($dx, $dy, $dz), $raw, $this->grounded, $this->steering, $this->jumping);
 			unset($this->samples[$this->lastSequence - self::HISTORY]);
 		}
 		$this->from = $feet;
@@ -164,7 +174,7 @@ final class VelocityChecks{
 			return [];
 		}
 
-		$result = $this->measure($player, $this->motion, $latency, $nowNs);
+		$result = $this->measure($player, $feet, $this->motion, $latency, $nowNs);
 		$this->processed = $sequence - 1;
 		$this->motion = null;
 		if($this->pending === []){
@@ -174,12 +184,12 @@ final class VelocityChecks{
 	}
 
 	/** @return array<string, string> */
-	private function measure(PlayerView $player, Vector3 $motion, LatencyTracker $latency, int $nowNs) : array{
+	private function measure(PlayerView $player, Position $feet, Vector3 $motion, LatencyTracker $latency, int $nowNs) : array{
 		++$this->uncertain;
 		$queue = $latency->getTransactions();
 		$state = $queue->getConfirmed();
-		$effectNs = $nowNs - ($latency->getRttNs($nowNs) ?? 0) - $latency->getJitterAllowanceNs($nowNs);
-		if(!$state->hasMotion($motion) || !$player->getPosition()->isValid() ||
+		$effectNs = $state->hasEffects() ? $nowNs - ($latency->getRttNs($nowNs) ?? 0) - $latency->getJitterAllowanceNs($nowNs) : $nowNs;
+		if(!$state->hasMotion($motion) || !$feet->isValid() ||
 			$state->getEffectAmplifier(EffectIds::LEVITATION, $effectNs) !== null ||
 			$state->getEffectAmplifier(EffectIds::SLOW_FALLING, $effectNs) !== null){
 			return [];
@@ -294,6 +304,10 @@ final class VelocityChecks{
 					return null;
 				}
 				$launch = $i;
+			}
+			//a launch takes priority over every horizontal candidate
+			if($launch !== null){
+				continue;
 			}
 			$speed = $step->horizontal();
 			if($speed > $peak){

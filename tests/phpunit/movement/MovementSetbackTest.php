@@ -311,6 +311,26 @@ final class MovementSetbackTest extends TestCase{
 		self::assertFalse($this->movement->correct(new AltayPlayer($this->player), $this->latency, FlyCheck::NAME, $this->start + 600_000_000));
 	}
 
+	public function testWrappedGroundHistorySurvivesATeleport() : void{
+		$setback = $this->movement->getSetback();
+		$player = new AltayPlayer($this->player);
+		for($x = 0; $x < 10; ++$x){
+			$this->player->feet->x = $x + 0.5;
+			$setback->recordGround($player->getPosition());
+		}
+		$queue = $this->latency->getTransactions();
+		$queue->changes()->setBlock(8, 63, 0, 0, 0);
+		$queue->changes()->setBlock(9, 63, 0, 0, 0);
+		self::assertTrue($this->movement->correct($player, $this->latency, FlyCheck::NAME, $this->start));
+		self::assertSame(7.5, $this->player->destination?->x);
+		self::assertTrue($setback->acceptsPosition($player->getOffsetPosition($player->getPosition())));
+
+		$now = $this->start + LatencyTracker::TIMEOUT_NS;
+		self::assertFalse($setback->isPending($this->latency, $now));
+		self::assertTrue($this->movement->correct($player, $this->latency, FlyCheck::NAME, $now + 1_000_000_000));
+		self::assertSame(9.5, $this->player->destination->x);
+	}
+
 	private function input(int $tick, Vector3 $eyes) : bool{
 		$event = new DataPacketReceiveEvent($this->connection, new SimulatedInput($tick, testPosition: $eyes));
 		$this->packets->onReceive($event);

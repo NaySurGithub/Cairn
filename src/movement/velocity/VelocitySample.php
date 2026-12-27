@@ -46,15 +46,18 @@ final readonly class VelocitySample{
 			$from->y + $size->getHeight() + max(0.0, $motion->y, $this->delta->y) + 0.01,
 			$from->z + $radius + max(0.0, $motion->z, $this->delta->z)
 		);
+		$minX = (int) floor($box->minX);
+		$minY = (int) floor($from->y - 0.1);
+		$minZ = (int) floor($box->minZ);
 		$maxX = (int) floor($box->maxX);
 		$maxY = (int) floor($box->maxY);
 		$maxZ = (int) floor($box->maxZ);
-		for($x = (int) floor($box->minX); $x <= $maxX; ++$x){
-			for($z = (int) floor($box->minZ); $z <= $maxZ; ++$z){
-				if(!$world->isChunkLoaded($x >> 4, $z >> 4)){
+		for($x = $minX; $x <= $maxX; ++$x){
+			for($z = $minZ; $z <= $maxZ; ++$z){
+				if(($x === $minX || ($x & 15) === 0) && ($z === $minZ || ($z & 15) === 0) && !$world->isChunkLoaded($x >> 4, $z >> 4)){
 					return false;
 				}
-				for($y = (int) floor($from->y - 0.1); $y <= $maxY; ++$y){
+				for($y = $minY; $y <= $maxY; ++$y){
 					if($queue->hasUnsettledBlock($x, $y, $z, $nowNs, TransactionQueue::HISTORY_NS)){
 						return false;
 					}
