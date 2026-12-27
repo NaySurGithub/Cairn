@@ -57,8 +57,10 @@ use pocketmine\network\mcpe\protocol\UpdateAbilitiesPacket;
 use pocketmine\network\mcpe\protocol\UpdateAttributesPacket;
 use WeakMap;
 use function abs;
+use function count;
 use function hrtime;
 use function is_finite;
+use function strlen;
 
 final class RelayListener implements Listener{
 	/** @var WeakMap<Player, RelaySession> */
@@ -70,8 +72,10 @@ final class RelayListener implements Listener{
 	private TransactionRecorder $transactions;
 	private TerrainPackets $terrain;
 	private bool $stagger = false;
+	/** @var array<string, array{int, Vector3}> */
+	private array $actorMoves = [];
 	/** @var array<int, array<string, array{int, Vector3}|false>> */
-	private array $moves = [];
+	private array $decodedMoves = [];
 
 	/** @param array<string, BlockPalette> $palettes */
 	public function __construct(
@@ -150,7 +154,7 @@ final class RelayListener implements Listener{
 
 	public function tick(?int $nowNs = null) : void{
 		$nowNs ??= hrtime(true);
-		$this->moves = [];
+		$this->decodedMoves = [];
 		$profile = $this->profiler->isEnabled();
 		foreach($this->sessions as $player => $context){
 			$connection = $player->getNetworkSession();
@@ -190,8 +194,24 @@ final class RelayListener implements Listener{
 		if(($id === MoveActorAbsolutePacket::NETWORK_ID || $id === MovePlayerPacket::NETWORK_ID) &&
 			!$event->isDecoded() && !$event->isRawBufferModified()){
 			$context = $this->sessions[$event->getPlayer()] ?? null;
-			if($context !== null && $context->backend === $event->getServer()){
-				$this->move($context, $event);
+			if($context === null || $context->backend !== $event->getServer()){
+				return;
+			}
+			$raw = $event->getRawBuffer();
+			$move = $this->actorMoves[$raw] ?? $this->readMove($event, $id, $raw);
+			if($move === false){
+				return;
+			}
+			$core = $context->core;
+			$profile = $this->profiler->isEnabled();
+			if(!$profile && $move[0] !== $core->actorId){
+				$core->recordActor($move[0], $move[1]);
+				return;
+			}
+			$time = hrtime(true);
+			$this->transactions->recordPosition($core, $move[0], $move[1], $time);
+			if($profile){
+				$this->profiler->record("transaction-collect", hrtime(true) - $time);
 			}
 			return;
 		}
@@ -238,38 +258,29 @@ final class RelayListener implements Listener{
 		}
 	}
 
-	private function move(RelaySession $context, BackendPacketEvent $event) : void{
+	/** @return array{int, Vector3}|false */
+	private function readMove(BackendPacketEvent $event, int $id, string $raw) : array|false{
+		//the absolute move layout is the same for every protocol. broadcasts can straddle two ticks
+		if($id === MoveActorAbsolutePacket::NETWORK_ID && ($move = PacketReader::actorPosition($raw)) !== null){
+			if(count($this->actorMoves) >= 256){
+				$this->actorMoves = [];
+			}
+			return $this->actorMoves[$raw] = $move;
+		}
 		$protocol = $event->getSession()->getProtocolId();
-		$raw = $event->getRawBuffer();
-		$move = $this->moves[$protocol][$raw] ?? null;
-		if($move === null){
-			$move = $event->getPacketId() === MoveActorAbsolutePacket::NETWORK_ID ? PacketReader::actorPosition($raw) : null;
-			if($move === null){
-				$packet = $event->getPacket();
-				$move = false;
-				if($packet instanceof MoveActorAbsolutePacket || ($packet instanceof MovePlayerPacket && $packet->mode !== MovePlayerPacket::MODE_PITCH)){
-					$point = $packet->position;
-					$move = [$packet->actorRuntimeId, new Vector3($point->x, $point->y, $point->z)];
-				}
-			}
-			if(strlen($raw) < 64 && count($this->moves[$protocol] ?? []) < 256){
-				//the same position message can be sent by a backend to several recipients
-				$this->moves[$protocol][$raw] = $move;
-			}
+		if(isset($this->decodedMoves[$protocol][$raw])){
+			return $this->decodedMoves[$protocol][$raw];
 		}
-		if($move !== false){
-			$core = $context->core;
-			$profile = $this->profiler->isEnabled();
-			if(!$profile && $move[0] !== $core->actorId){
-				$core->recordActor($move[0], $move[1]);
-				return;
-			}
-			$time = hrtime(true);
-			$this->transactions->recordPosition($core, $move[0], $move[1], $time);
-			if($profile){
-				$this->profiler->record("transaction-collect", hrtime(true) - $time);
-			}
+		$packet = $event->getPacket();
+		$move = false;
+		if($packet instanceof MoveActorAbsolutePacket || ($packet instanceof MovePlayerPacket && $packet->mode !== MovePlayerPacket::MODE_PITCH)){
+			$point = $packet->position;
+			$move = [$packet->actorRuntimeId, new Vector3($point->x, $point->y, $point->z)];
 		}
+		if(strlen($raw) < 64 && count($this->decodedMoves[$protocol] ?? []) < 256){
+			$this->decodedMoves[$protocol][$raw] = $move;
+		}
+		return $move;
 	}
 
 	private static function playerUniqueId(AddPlayerPacket $packet) : int{
@@ -397,14 +408,13 @@ final class RelayListener implements Listener{
 		$core = $context->core;
 		$latency = $core->getLatency();
 		$input = $id === PlayerAuthInputPacket::NETWORK_ID && !$event->isDecoded() && !$event->isRawBufferModified() ?
-			PacketReader::movement($event->getRawBuffer(), $player->getProtocol()) : null;
+			$context->readInput($event->getRawBuffer(), $player->getProtocol()) : null;
 		$packet = $input === null ? $event->getPacket() : null;
 
 		$view = $context->view;
 		$queue = $core->getTransactions();
 		$settled = $latency->getLastConfirmedSendNs($nowNs) !== null && !$queue->hasUnsettledPlayerState();
-		$knownMode = $settled && $view->knowsMode();
-		$pose = $knownMode && $view->hasPose();
+		$pose = $settled && $view->hasPose();
 		$combat = $pose && !$core->hasCustomCamera();
 		if($packet instanceof InventoryTransactionPacket){
 			$data = $packet->trData;
@@ -440,7 +450,7 @@ final class RelayListener implements Listener{
 			return;
 		}
 		$normal = $normal && $context->acceptsPosition($position);
-		$grounded = $view->beginInput($nowNs, $pose && $normal && $view->allowsMovementChecks());
+		$grounded = $view->beginInput($nowNs, $pose && $normal);
 		if($this->inputs->input(
 			$view, $core, $input, $this->config, $nowNs, movementKnown: $grounded !== null, velocityKnown: false,
 			combat: $combat && $normal, cancelMovement: false,

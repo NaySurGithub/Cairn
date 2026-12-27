@@ -55,4 +55,38 @@ final class ClientWorldTest extends TestCase{
 		$world->beginInput(2_300_000_000);
 		self::assertNull($world->getBlockAt(2, 63, 3));
 	}
+
+	public function testSupportTracksFootprintAndHeightAcrossSectionBoundaries() : void{
+		$queue = new TransactionQueue();
+		$world = new ClientWorld($queue, BlockPalette::fromArray([
+			"protocol" => 1, "hashed" => false, "blocks" => ["air", "solid", "liquid"]
+		]));
+		$changes = $queue->terrainChanges();
+		foreach([-1, 0] as $x){
+			$changes->setSection($x, 3, -1, new BlockSection([[0, "", [$x === -1 ? 1 : 2]]]));
+			$changes->setSection($x, 4, -1, new BlockSection([]));
+		}
+		$queue->seal(1);
+		$queue->acknowledge(1, 2_000_000_001);
+		$world->beginInput(2_250_000_000);
+		$feet = new Position(-0.65, 64.0, -0.5, $world);
+		self::assertTrue($world->standingSupport($feet, 0.6));
+		$feet->x = -0.4;
+		self::assertTrue($world->standingSupport($feet, 0.6));
+		$feet->y = 64.1;
+		self::assertFalse($world->standingSupport($feet, 0.6));
+		$feet->y = 64.0;
+		self::assertTrue($world->standingSupport($feet, 0.6));
+		$feet->x = -0.1;
+		self::assertNull($world->standingSupport($feet, 0.6));
+		$feet->x = 0.5;
+		self::assertFalse($world->standingSupport($feet, 0.6));
+		$feet->z = -0.1;
+		self::assertNull($world->standingSupport($feet, 0.6));
+		$feet->z = -0.5;
+		self::assertFalse($world->standingSupport($feet, 0.6));
+		$world->close();
+		self::assertFalse($world->isInLoadedTerrain($feet));
+		self::assertNull($world->standingSupport($feet, 0.6));
+	}
 }

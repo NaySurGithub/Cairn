@@ -65,7 +65,7 @@ final class PacketReader{
 	}
 
 	/** Leave other layouts and state transitions to the proxy's full packet decoder. */
-	public static function movement(string $raw, int $protocol) : ?Input{
+	public static function movement(string $raw, int $protocol, ?Vector3 $previous = null) : ?Input{
 		if($protocol !== ProtocolInfo::PROTOCOL_1_26_50 && $protocol !== ProtocolInfo::PROTOCOL_1_26_60 &&
 			$protocol !== ProtocolInfo::PROTOCOL_1_26_70){
 			return null;
@@ -77,7 +77,9 @@ final class PacketReader{
 			}
 			$pitch = LE::readFloat($in);
 			$yaw = LE::readFloat($in);
-			$position = new Vector3(LE::readFloat($in), LE::readFloat($in), LE::readFloat($in));
+			$px = LE::readFloat($in);
+			$py = LE::readFloat($in);
+			$pz = LE::readFloat($in);
 			$x = LE::readFloat($in);
 			$z = LE::readFloat($in);
 			LE::readFloat($in); //head yaw
@@ -97,6 +99,8 @@ final class PacketReader{
 			if($in->getUnreadLength() !== self::TAIL_BYTES || substr_compare($raw, "\0\0\0\0\0", $in->getOffset() + 12, 5) !== 0){
 				return null;
 			}
+			$position = $previous !== null && $previous->x === $px && $previous->y === $py && $previous->z === $pz ?
+				$previous : new Vector3($px, $py, $pz);
 			return new Input($tick, $position, $yaw, $pitch, $mode, $interaction, $interactionYaw, $interactionPitch,
 				$x !== 0.0 || $z !== 0.0, ($flags & (1 << Flags::START_JUMPING)) !== 0, ($flags & (1 << Flags::VERTICAL_COLLISION)) !== 0);
 		}catch(DataDecodeException){

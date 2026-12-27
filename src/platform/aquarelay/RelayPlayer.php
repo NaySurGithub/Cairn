@@ -29,6 +29,9 @@ final class RelayPlayer implements PlayerView{
 	private int $revision = -1;
 	private bool $pose = false;
 	private bool $movement = false;
+	private bool $riding;
+	private bool $usingItem;
+	private Size $size;
 
 	public function __construct(
 		private Player $player,
@@ -51,7 +54,7 @@ final class RelayPlayer implements PlayerView{
 
 	public function recordInput(Input $input) : void{
 		$p = $input->position;
-		if($this->input === null || !$p->equals($this->input->position)){
+		if($this->input === null || ($p !== $this->input->position && !$p->equals($this->input->position))){
 			$this->position = new Position($p->x, $p->y - self::STANDING_OFFSET, $p->z, $this->world);
 		}
 		$this->input = $input;
@@ -60,31 +63,31 @@ final class RelayPlayer implements PlayerView{
 
 	public function beginInput(int $nowNs, bool $measureSupport) : ?bool{
 		$this->world->beginInput($nowNs);
-		if(!$measureSupport){
+		if(!$measureSupport || !$this->allowsMovementChecks()){
 			return null;
 		}
-		$support = $this->world->standingSupport($this->position, (float) $this->state->playerState("width"));
+		$support = $this->world->standingSupport($this->position, $this->size->getWidth());
 		$this->onGround = $support ?? false;
 		return $support;
 	}
 
-	public function hasPose() : bool{
-		if($this->input === null){
-			return false;
-		}
+	private function refreshState() : void{
 		$revision = $this->state->playerRevision();
 		if($this->revision === $revision){
-			return $this->pose;
+			return;
 		}
 		//all pose and movement flags below come from the same acknowledged snapshot
 		$this->revision = $revision;
 		$width = $this->state->playerState("width");
 		$height = $this->state->playerState("height");
-		$this->pose = $this->state->playerState("flags") !== null &&
+		$this->size = new Size((float) $height, (float) $width);
+		$this->riding = $this->flag(Flags::RIDING) || $this->state->playerState("riding") === true;
+		$this->usingItem = $this->flag(Flags::ACTION);
+		$this->pose = $this->knowsMode() && $this->state->playerState("flags") !== null &&
 			$this->state->playerState("flags2") !== null && is_float($width) && abs($width - 0.6) < 0.01 &&
 			is_float($height) && abs($height - 1.8) < 0.01 && !$this->flag(Flags::SNEAKING) &&
 			!$this->flag(Flags::CRAWLING) && !$this->flag(Flags::SWIMMING) && !$this->flag(Flags::GLIDING) &&
-			!$this->isRiding() && !$this->isSleeping();
+			!$this->riding && !$this->isSleeping();
 		$health = $this->state->playerState("health");
 		$speed = $this->state->getAttribute(Attribute::MOVEMENT_SPEED);
 		$this->movement = $this->pose && is_float($health) && is_finite($health) && $health > 0 &&
@@ -92,11 +95,16 @@ final class RelayPlayer implements PlayerView{
 			$this->state->playerState("flying") === false && $this->state->playerState("noclip") === false &&
 			$this->state->playerState("invulnerable") === false && $this->hasGravity() && $this->hasBlockCollision() &&
 			($this->state->getGameMode() === GameMode::SURVIVAL || $this->state->getGameMode() === GameMode::ADVENTURE);
-		return $this->pose;
+	}
+
+	public function hasPose() : bool{
+		$this->refreshState();
+		return $this->input !== null && $this->pose;
 	}
 
 	public function allowsMovementChecks() : bool{
-		return $this->hasPose() && $this->movement;
+		$this->refreshState();
+		return $this->input !== null && $this->movement;
 	}
 
 	public function knowsMode() : bool{
@@ -140,7 +148,8 @@ final class RelayPlayer implements PlayerView{
 	}
 
 	public function getSize() : Size{
-		return new Size((float) $this->state->playerState("height"), (float) $this->state->playerState("width"));
+		$this->refreshState();
+		return $this->size;
 	}
 
 	public function isAlive() : bool{
@@ -163,7 +172,8 @@ final class RelayPlayer implements PlayerView{
 	}
 
 	public function isRiding() : bool{
-		return $this->flag(Flags::RIDING) || $this->state->playerState("riding") === true;
+		$this->refreshState();
+		return $this->riding;
 	}
 
 	public function isFlying() : bool{
@@ -183,7 +193,8 @@ final class RelayPlayer implements PlayerView{
 	}
 
 	public function isUsingItem() : bool{
-		return $this->flag(Flags::ACTION);
+		$this->refreshState();
+		return $this->usingItem;
 	}
 
 	public function isOnGround() : bool{

@@ -10,6 +10,7 @@ use cairn\network\LatencyTracker;
 use cairn\player\PlayerSession;
 use cairn\plugin\CairnConfig;
 use cairn\state\Actor;
+use cairn\state\Input;
 use cairn\state\Position;
 use cairn\state\Size;
 use pocketmine\math\Vector3;
@@ -21,6 +22,7 @@ final class RelaySession{
 	public readonly PlayerSession $core;
 	public readonly RelayPlayer $view;
 	public bool $ready = false;
+	private ?Vector3 $rawPosition = null;
 	private ?Vector3 $expected = null;
 	private ?int $correctionNs = null;
 	/** @var array<int, array{int, float}> */
@@ -45,6 +47,13 @@ final class RelaySession{
 		$this->core->reset($this->view->getPosition(), $nowNs);
 	}
 
+	public function readInput(string $raw, int $protocol) : ?Input{
+		//only reuse positions we decoded ourselves. the proxy may still modify a decoded packet
+		$input = PacketReader::movement($raw, $protocol, $this->rawPosition);
+		$this->rawPosition = $input?->position;
+		return $input;
+	}
+
 	public function acceptsPosition(Vector3 $position) : bool{
 		$state = $this->core->getTransactions()->getConfirmed();
 		$sent = $state->getCorrectionSentNs();
@@ -65,6 +74,7 @@ final class RelaySession{
 	public function resetSpace(Vector3 $point, int $dimension, int $nowNs, bool $resetPersistentState = false) : void{
 		$queue = $this->core->getTransactions();
 		$this->dimension = $dimension;
+		$this->rawPosition = null;
 		$this->correctionNs = null;
 		$this->expected = null;
 		$this->actors = [];

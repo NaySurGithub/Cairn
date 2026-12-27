@@ -253,6 +253,12 @@ function integration(RelayListener $listener, BackendServer $backend) : void{
 	}
 	ensure(($core->getLevels(hrtime(true))["no-fall-b"] ?? 0) === 1, "NoFall B did not report from confirmed proxy terrain");
 
+	$view = $listener->getSession($player)->view;
+	downstream($player, SetActorDataPacket::create($player->runtimeId, [
+		Metadata::FLAGS => new LongMetadataProperty((1 << Flags::RIDING) | (1 << Flags::ACTION)),
+		Metadata::BOUNDING_BOX_HEIGHT => new FloatMetadataProperty(1.5)
+	], new PropertySyncData([], []), 0));
+	ensure(!$view->isRiding() && !$view->isUsingItem() && $view->getSize()->getHeight() > 1.7, "Pose changed before ACK");
 	downstream($player, AddActorPacket::create(900, 91, "minecraft:zombie", new Vector3(3.5, 64.0, 5.0), null, 0, 0, 0, 0, [], [
 		Metadata::BOUNDING_BOX_HEIGHT => new FloatMetadataProperty(1.95),
 		Metadata::BOUNDING_BOX_WIDTH => new FloatMetadataProperty(0.6)
@@ -260,6 +266,7 @@ function integration(RelayListener $listener, BackendServer $backend) : void{
 	$listener->tick(hrtime(true) - 2_000_000_000);
 	$actorProbe = $player->connection->probeId ?? throw new RuntimeException("No actor probe");
 	ensure(upstream($player, NetworkStackLatencyPacket::response($actorProbe * 1000)), "Actor ACK forwarded");
+	ensure($view->isRiding() && $view->isUsingItem() && !$view->hasPose() && $view->getSize()->getHeight() === 1.5, "Pose stale after ACK");
 	ensure($listener->getSession($player)?->getActor(91)?->id === 91, "Acknowledged actor shape missing");
 	downstream($player, RemoveActorPacket::create(900));
 	ensure($core->getTransactions()->getSentActor(91) === null, "Unique ID failed to remove runtime position");
@@ -327,10 +334,52 @@ function verifyPacketReader() : void{
 			ensure(PacketReader::movement(PacketRelay::encode($packet, $protocol), $protocol) === null, "Expected full decoding for flag $flag");
 		}
 		$raw = PacketRelay::encode(input(3, 64.0), $protocol);
+		$first = PacketReader::movement($raw, $protocol) ?? throw new RuntimeException("First input failed");
+		$next = PacketReader::movement(PacketRelay::encode(input(4, 64.0), $protocol), $protocol, $first->position);
+		ensure($next?->position === $first->position && $next->tick === 4 && $next->yaw !== $first->yaw, "Stationary input lost rotation or tick");
+		$moved = PacketReader::movement(PacketRelay::encode(input(5, 64.5), $protocol), $protocol, $first->position);
+		ensure($moved !== null && $moved->position->y > $first->position->y, "Movement reused the previous position");
 		ensure(PacketReader::movement(substr($raw, 0, -1), $protocol) === null, "Incomplete movement accepted");
 		ensure(PacketReader::movement($raw, ProtocolInfo::PROTOCOL_1_26_45) === null, "Older layout accepted");
 	}
 	echo "Packet reader agrees with BedrockProtocol for 26.50, 26.60 and 26.70.\n";
+}
+
+function verifyMoveBroadcast(RelayListener $listener, BackendServer $backend) : void{
+	$actor = new FixturePlayer("actor", $backend, 73);
+	$viewer = new FixturePlayer("viewer", $backend, 74);
+	start($actor);
+	start($viewer);
+	$self = $listener->getSession($actor) ?? throw new RuntimeException("Missing actor");
+	$other = $listener->getSession($viewer) ?? throw new RuntimeException("Missing viewer");
+	$move = MoveActorAbsolutePacket::create(73, new Vector3(7.5, 65.5, 3.5), 0, 0, 0, 0);
+	downstream($viewer, $move);
+	$listener->tick(hrtime(true) - 2_500_000_000);
+	$profiler = (new ReflectionProperty($listener, "profiler"))->getValue($listener);
+	$profiler->reset();
+	$profiler->setEnabled(true);
+	downstream($actor, $move);
+	downstream($viewer, $move);
+	ensure(str_starts_with($profiler->getReport()["transaction-collect"] ?? "", "2 calls,"), "Profiling missed cached moves");
+	$profiler->setEnabled(false);
+	ensure($other->core->getTransactions()->getSentActor(73) == $move->position, "Observer lost a broadcast");
+	ensure($self->core->getTransactions()->getSentActor(73) === null, "Own correction tracked as another actor");
+	ensure($self->core->getTransactions()->getConfirmed()->getCorrection() === null, "Correction applied before ACK");
+	$listener->tick(hrtime(true) - 2_000_000_000);
+	$id = $actor->connection->probeId ?? throw new RuntimeException("No correction probe");
+	ensure(upstream($actor, NetworkStackLatencyPacket::response($id * 1000)), "Correction ACK forwarded");
+	ensure(!$self->acceptsPosition(new Vector3(3.5, 65.5, 3.5)), "Cached correction ignored");
+	ensure($self->acceptsPosition($move->position), "Corrected position rejected");
+
+	$protocol = $viewer->getProtocol();
+	$event = new BackendPacketEvent($viewer, $backend, $move::NETWORK_ID, PacketRelay::encode($move, $protocol), $protocol);
+	$replacement = clone $move;
+	$replacement->position = new Vector3(5.5, 65.5, 3.5);
+	$event->setPacket($replacement);
+	$event->call();
+	ensure($other->core->getTransactions()->getSentActor(73) == $replacement->position, "Cached move overrode a modified packet");
+	(new PlayerQuitEvent($actor))->call();
+	(new PlayerQuitEvent($viewer))->call();
 }
 
 function liquidWalk(RelayListener $listener, BackendServer $backend) : void{
@@ -475,6 +524,7 @@ if(in_array("--benchmark", $argv, true)){
 }else{
 	verifyPacketReader();
 	integration($listener, $backend);
+	verifyMoveBroadcast($listener, $backend);
 	liquidWalk($listener, $backend);
 }
 $manager->disablePlugin($plugin);

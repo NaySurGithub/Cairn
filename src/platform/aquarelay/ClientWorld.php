@@ -22,11 +22,19 @@ final class ClientWorld implements WorldView{
 	private int $confirmedRevision = -1;
 	/** @var array<string, BlockSection> */
 	private array $sections = [];
-	/** @var array<string, BlockState> */
+	/** @var array<int, array<int, array<int, BlockState>>> */
 	private array $blocks = [];
+	private int $blockCount = 0;
+	private ?int $loadedX = null;
+	private int $loadedY;
+	private int $loadedZ;
 
-	/** @var array{float|int, float|int, float|int, float, bool}|null */
-	private ?array $lastSupport = null;
+	private bool $lastSupport;
+	private int|float|null $supportY = null;
+	private int $supportMinX;
+	private int $supportMaxX;
+	private int $supportMinZ;
+	private int $supportMaxZ;
 
 	public function __construct(private TransactionQueue $queue, private ?BlockPalette $palette){}
 
@@ -43,7 +51,9 @@ final class ClientWorld implements WorldView{
 
 	private function clearCache() : void{
 		$this->sections = $this->blocks = [];
-		$this->lastSupport = null;
+		$this->blockCount = 0;
+		$this->loadedX = null;
+		$this->supportY = null;
 	}
 
 	public function close() : void{
@@ -56,7 +66,19 @@ final class ClientWorld implements WorldView{
 	}
 
 	public function isInLoadedTerrain(Position $position) : bool{
-		return $this->section((int) floor($position->x) >> 4, (int) floor($position->y) >> 4, (int) floor($position->z) >> 4) !== null;
+		$x = (int) floor($position->x) >> 4;
+		$y = (int) floor($position->y) >> 4;
+		$z = (int) floor($position->z) >> 4;
+		if($this->loadedX === $x && $this->loadedY === $y && $this->loadedZ === $z){
+			return true;
+		}
+		if($this->section("$x:$y:$z") === null){
+			return false;
+		}
+		$this->loadedX = $x;
+		$this->loadedY = $y;
+		$this->loadedZ = $z;
+		return true;
 	}
 
 	public function isChunkLoaded(int $x, int $z) : bool{
@@ -64,8 +86,7 @@ final class ClientWorld implements WorldView{
 		return $this->active && $this->palette !== null;
 	}
 
-	private function section(int $x, int $y, int $z) : ?BlockSection{
-		$key = "$x:$y:$z";
+	private function section(string $key) : ?BlockSection{
 		if(isset($this->sections[$key])){
 			return $this->sections[$key];
 		}
@@ -84,16 +105,18 @@ final class ClientWorld implements WorldView{
 	}
 
 	public function getBlockAt(int $x, int $y, int $z) : ?BlockState{
-		$key = "$x:$y:$z";
-		if(isset($this->blocks[$key])){
-			return $this->blocks[$key];
+		$block = $this->blocks[$x][$z][$y] ?? null;
+		if($block !== null){
+			return $block;
 		}
 		$block = $this->resolveBlock($x, $y, $z);
 		if($block !== null){
-			if(count($this->blocks) >= 64){
+			if($this->blockCount >= 64){
 				$this->blocks = [];
+				$this->blockCount = 0;
 			}
-			$this->blocks[$key] = $block;
+			$this->blocks[$x][$z][$y] = $block;
+			++$this->blockCount;
 		}
 		return $block;
 	}
@@ -102,12 +125,12 @@ final class ClientWorld implements WorldView{
 		$sx = $x >> 4;
 		$sy = $y >> 4;
 		$sz = $z >> 4;
-		$section = $this->section($sx, $sy, $sz);
+		$key = "$sx:$sy:$sz";
+		$section = $this->section($key);
 		if($section === null || $this->palette === null){
 			return null;
 		}
 		$confirmed = $this->queue->getConfirmed();
-		$key = "$sx:$sy:$sz";
 		$extra = $confirmed->getSectionBlock($key, $x, $y, $z, 1) ?? $section->runtimeId($x, $y, $z, 1);
 		if($extra !== null){
 			$block = $this->palette->get($extra);
@@ -130,10 +153,16 @@ final class ClientWorld implements WorldView{
 	}
 
 	public function standingSupport(Position $position, float $width) : ?bool{
-		$previous = $this->lastSupport;
-		if($previous !== null && $previous[0] === $position->x && $previous[1] === $position->y &&
-			$previous[2] === $position->z && $previous[3] === $width){
-			return $previous[4];
+		//moving within the same footprint doesn't change any of the blocks being tested
+		$radius = $width * 0.5;
+		$xMin = (int) floor($position->x - $radius);
+		$xMax = (int) floor($position->x + $radius - 0.000001);
+		$zMin = (int) floor($position->z - $radius);
+		$zMax = (int) floor($position->z + $radius - 0.000001);
+		if($this->supportY === $position->y && $radius >= 0.000001 &&
+			$this->supportMinX === $xMin && $this->supportMaxX === $xMax &&
+			$this->supportMinZ === $zMin && $this->supportMaxZ === $zMax){
+			return $this->lastSupport;
 		}
 		if(!$this->isInLoadedTerrain($position)){
 			return null;
@@ -142,13 +171,10 @@ final class ClientWorld implements WorldView{
 		$aligned = abs($position->y - $nearest) <= 0.035;
 		$base = $aligned ? $nearest : (int) floor($position->y);
 		$top = (int) floor($position->y + 1.8);
-		$radius = $width * 0.5;
-		$xMax = (int) floor($position->x + $radius - 0.000001);
-		$zMax = (int) floor($position->z + $radius - 0.000001);
 		$support = false;
 		$liquid = null;
-		for($x = (int) floor($position->x - $radius); $x <= $xMax; ++$x){
-			for($z = (int) floor($position->z - $radius); $z <= $zMax; ++$z){
+		for($x = $xMin; $x <= $xMax; ++$x){
+			for($z = $zMin; $z <= $zMax; ++$z){
 				//the surface of a liquid can be slightly below the block boundary
 				$bottom = $base;
 				if($base < $nearest && $position->y >= $nearest - 0.12 && $this->getBlockAt($x, $base, $z)?->liquid){
@@ -171,7 +197,12 @@ final class ClientWorld implements WorldView{
 				$support = $support || ($aligned && $block->solid);
 			}
 		}
-		$this->lastSupport = [$position->x, $position->y, $position->z, $width, $support];
+		$this->supportY = $position->y;
+		$this->supportMinX = $xMin;
+		$this->supportMaxX = $xMax;
+		$this->supportMinZ = $zMin;
+		$this->supportMaxZ = $zMax;
+		$this->lastSupport = $support;
 		return $support;
 	}
 
