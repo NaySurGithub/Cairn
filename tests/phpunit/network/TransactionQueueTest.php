@@ -166,6 +166,38 @@ final class TransactionQueueTest extends TestCase{
 		self::assertFalse($queue->hasUnsettledBlock(1, 64, 0, 2_500_000_000, 1_000_000_000));
 	}
 
+	public function testPlayerMetadataAcrossActorBatchesAndPartialResets() : void{
+		$queue = $this->latency->getTransactions();
+		$queue->recordActor(1, new Vector3(1, 2, 3));
+		$queue->recordPlayerState("riding", false);
+		$queue->recordPlayerState("height", 1.8);
+		$first = $this->probe(0);
+		$queue->recordActor(1, new Vector3(2, 2, 3));
+		$second = $this->probe(100_000_000);
+		$queue->recordPlayerState("riding", false);
+		self::assertFalse($queue->hasChanges());
+		$queue->recordPlayerState("riding", true);
+		$last = $this->probe(200_000_000);
+		self::assertTrue($this->latency->acknowledge($first, 2_000_000_000));
+		self::assertFalse($queue->getConfirmed()->playerState("riding"));
+		self::assertSame(1.8, $queue->getConfirmed()->playerState("height"));
+		self::assertTrue($this->latency->acknowledge($second, 2_100_000_000));
+		self::assertEquals(2, $queue->getConfirmed()->getActorPosition(1)?->x);
+		$queue->reset(false);
+		$queue->recordPlayerState("riding", true);
+		self::assertFalse($queue->hasChanges());
+		self::assertTrue($this->latency->acknowledge($last, 2_200_000_000));
+		self::assertTrue($queue->getConfirmed()->playerState("riding"));
+		$queue->recordPlayerState("height", 1.5);
+		$this->probe(2_300_000_000);
+		$queue->expire(10_300_000_000);
+		$queue->recordPlayerState("height", 1.5);
+		self::assertTrue($queue->hasChanges());
+		$queue->reset(true);
+		$queue->recordPlayerState("riding", true);
+		self::assertTrue($queue->hasChanges());
+	}
+
 	public function testOrderedRepliesAndUnsealedChanges() : void{
 		$queue = $this->latency->getTransactions();
 		$early = $this->probe(0);

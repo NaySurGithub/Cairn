@@ -27,6 +27,8 @@ final class TransactionQueue{
 	private array $terrain = [];
 	private ?int $fallStateNs = null;
 	private ?int $playerStateNs = null;
+	/** @var array<string, int> last probe carrying each player property */
+	private array $propertyProbes = [];
 	private readonly AcknowledgedState $confirmed;
 	/** @var array<int, Vector3> */
 	private array $sentActors = [];
@@ -93,14 +95,9 @@ final class TransactionQueue{
 	}
 
 	public function recordPlayerState(string $name, bool|int|float $value) : void{
-		$last = $this->staged?->playerState[$name] ?? null;
-		if($last === null){
-			foreach(array_reverse($this->pending) as $batch){
-				if(isset($batch->playerState[$name])){
-					$last = $batch->playerState[$name];
-					break;
-				}
-			}
+		$last = $this->staged->playerState[$name] ?? null;
+		if($last === null && isset($this->propertyProbes[$name])){
+			$last = $this->pending[$this->propertyProbes[$name]]->playerState[$name] ?? null;
 		}
 		if($value !== ($last ?? $this->confirmed->playerState($name))){
 			$this->changes()->playerState[$name] = $value;
@@ -144,6 +141,9 @@ final class TransactionQueue{
 	private function indexPlayerState(TransactionBatch $batch, int $sentNs) : void{
 		if($batch->affectsPlayerState()){
 			$this->playerStateNs = $sentNs;
+			foreach($batch->playerState as $name => $_){
+				$this->propertyProbes[$name] = $sentNs;
+			}
 			if(self::affectsFall($batch)){
 				$this->fallStateNs = $sentNs;
 			}
@@ -364,6 +364,7 @@ final class TransactionQueue{
 		$this->sentActors = $this->recent = $this->actorIds = $this->terrain = $this->earlierBounds = [];
 		$this->pendingBounds = null;
 		$this->fallStateNs = $this->playerStateNs = null;
+		$this->propertyProbes = [];
 		if($full){
 			$this->pending = [];
 			$this->staged = null;
