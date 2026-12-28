@@ -57,6 +57,6 @@ final class PlayerListenerTest extends TestCase{
 		$listener->onMove(new PlayerMoveEvent($player, $to, Location::fromObject($to, $other)));
 		self::assertNull($session->getMovements()->getDelta());
 		self::assertNull($session->getSetbackPosition());
-		self::assertSame(AltayWorld::from($other), $session->getPositions()->getAtOrBefore(PHP_INT_MAX)?->world);
+		self::assertSame(AltayWorld::from($other), $session->getMovements()->getAtOrBefore(PHP_INT_MAX)?->world);
 	}
 }

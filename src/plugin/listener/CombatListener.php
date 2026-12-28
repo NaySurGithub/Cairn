@@ -98,7 +98,7 @@ final class CombatListener implements Listener{
 		if($entity instanceof Player){
 			$nowNs = hrtime(true);
 			$session = $this->sessions->get($entity);
-			$session?->getVelocity()->record($event->getVector(), $nowNs);
+			$session?->getMovements()->recordMotion($event->getVector(), $nowNs);
 			if($event->getVector()->lengthSquared() > 0.000001){
 				$session?->getFallObservation()?->exempt($nowNs + 4_000_000_000);
 			}

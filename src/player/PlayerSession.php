@@ -17,8 +17,6 @@ use cairn\check\network\InputRateCheck;
 use cairn\check\world\NukerCheck;
 use cairn\movement\FallObservation;
 use cairn\movement\MovementHistory;
-use cairn\movement\PositionHistory;
-use cairn\movement\velocity\VelocityTracker;
 use cairn\network\LatencyTracker;
 use cairn\network\TransactionQueue;
 use cairn\plugin\CairnConfig;
@@ -32,8 +30,6 @@ final class PlayerSession{
 	private CairnConfig $config;
 	private TransactionQueue $transactions;
 	private MovementHistory $movements;
-	private PositionHistory $positions;
-	private VelocityTracker $velocity;
 	private ?VelocityChecks $velocityChecks;
 	private ?MovementChecks $movementChecks;
 	private ?FallObservation $fall = null;
@@ -195,16 +191,12 @@ final class PlayerSession{
 		return $this->movements;
 	}
 
-	public function getPositions() : PositionHistory{
-		return $this->positions;
-	}
-
 	public function getPositionAtLastAcknowledgedProbe(int $nowNs) : ?Position{
 		$sentNs = $this->latency->getLastConfirmedSendNs($nowNs);
 		if($sentNs === null || $nowNs - $sentNs > 3_000_000_000){
 			return null;
 		}
-		return $this->positions->getAtOrBefore($sentNs);
+		return $this->movements->getAtOrBefore($sentNs);
 	}
 
 	public function getVelocityChecks() : ?VelocityChecks{
@@ -213,10 +205,6 @@ final class PlayerSession{
 
 	public function getActiveVelocityChecks() : ?VelocityChecks{
 		return $this->velocityChecks?->isTracking() ? $this->velocityChecks : null;
-	}
-
-	public function getVelocity() : VelocityTracker{
-		return $this->velocity;
 	}
 
 	public function getLastInputTick() : ?int{
@@ -286,10 +274,8 @@ final class PlayerSession{
 		$this->fall?->reset();
 		$this->movementChecks?->reset();
 		$this->velocityChecks?->discard();
-		$this->movements = new MovementHistory();
-		$this->positions = new PositionHistory();
-		$this->position = $this->positions->record($position, $nowNs);
-		$this->velocity = new VelocityTracker();
+		$this->position = clone $position;
+		$this->movements = new MovementHistory($this->position, $nowNs);
 		$this->lastGrounded = $grounded ? $position->asPosition() : null;
 		$this->lastGapNs = null;
 		$this->lastInputTick = $this->lastAttackNs = $this->lastTargetId = $this->lastBreakNs = $this->lastPlaceNs = null;
@@ -307,8 +293,7 @@ final class PlayerSession{
 		if($from->x == $to->x && $from->y == $to->y && $from->z == $to->z){
 			return;
 		}
-		$this->movements->record($from, $to);
-		$this->position = $this->positions->recordPoint($to, $world, $nowNs);
+		$this->position = $this->movements->record($from, $to, $world, $nowNs);
 		if($grounded){
 			$this->lastGrounded = $this->position;
 		}

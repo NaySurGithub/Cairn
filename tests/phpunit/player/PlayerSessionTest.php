@@ -25,10 +25,10 @@ final class PlayerSessionTest extends TestCase{
 		for($i = 1; $i <= 96; ++$i){
 			$session->recordMovement(new Position($i - 1, 64, 0, null), new Position($i, 64, 0, null), $i * 10, $i === 61);
 		}
-		self::assertNull($session->getPositions()->getAtOrBefore(329));
-		self::assertEquals(33, $session->getPositions()->getAtOrBefore(330)?->x);
-		self::assertEquals(63, $session->getPositions()->getAtOrBefore(639)?->x);
-		self::assertEquals(96, $session->getPositions()->getAtOrBefore(1000)?->x);
+		self::assertNull($session->getMovements()->getAtOrBefore(329));
+		self::assertEquals(33, $session->getMovements()->getAtOrBefore(330)?->x);
+		self::assertEquals(63, $session->getMovements()->getAtOrBefore(639)?->x);
+		self::assertEquals(96, $session->getMovements()->getAtOrBefore(1000)?->x);
 		self::assertEquals(1, $session->getMovements()->getDelta(15)?->x);
 		self::assertEquals(61, $session->getSetbackPosition()?->x);
 	}
@@ -36,13 +36,29 @@ final class PlayerSessionTest extends TestCase{
 	public function testRetainedDeltaDoesNotChangeWhenHistoryWraps() : void{
 		$session = $this->makeSession();
 		$history = $session->getMovements();
-		$history->record(Vector3::zero(), new Vector3(1, 2, 3));
+		$history->record(Vector3::zero(), new Vector3(1, 2, 3), null, 1);
 		$delta = $history->getDelta();
 		for($i = 1; $i <= 16; ++$i){
-			$history->record(Vector3::zero(), new Vector3($i, 0, 0));
+			$history->record(Vector3::zero(), new Vector3($i, 0, 0), null, $i + 1);
 		}
 		self::assertEquals(new Vector3(1, 2, 3), $delta);
 		self::assertEquals(new Vector3(16, 0, 0), $history->getDelta());
+	}
+
+	public function testHistoryCopiesAdjustedOriginsAndWrapsBothWindows() : void{
+		$session = $this->makeSession();
+		$history = $session->getMovements();
+		$origin = Vector3::zero();
+		for($i = 1; $i <= 130; ++$i){
+			$origin->x = -$i;
+			$history->record($origin, new Vector3($i, 0, 0), null, $i);
+			$origin->x = 0;
+			for($age = 0; $age < 16; ++$age){
+				self::assertEquals($age < $i ? 2 * ($i - $age) : null, $history->getDelta($age)?->x);
+			}
+		}
+		self::assertNull($history->getAtOrBefore(66));
+		self::assertEquals(67, $history->getAtOrBefore(67)?->x);
 	}
 
 	public function testResetPreservesViolationsAndAlerts() : void{
@@ -52,19 +68,19 @@ final class PlayerSessionTest extends TestCase{
 		$session->recordInput(2, 1);
 		$session->recordPlace(2);
 		$session->recordBreak(3);
-		$session->getVelocity()->record(new Vector3(1, 2, 3), 10);
-		self::assertEquals(2, $session->getVelocity()->getMotion(12, 2)?->y);
-		self::assertNull($session->getVelocity()->getMotion(13, 2));
+		$session->getMovements()->recordMotion(new Vector3(1, 2, 3), 10);
+		self::assertEquals(2, $session->getMovements()->getMotion(12, 2)?->y);
+		self::assertNull($session->getMovements()->getMotion(13, 2));
 		$session->getViolations("test", 100)->record(1);
 		$session->reset(new Position(10, 64, 0, null), 20);
-		self::assertNull($session->getPositions()->getAtOrBefore(19));
+		self::assertNull($session->getMovements()->getAtOrBefore(19));
 		self::assertNull($session->getSetbackPosition());
 		self::assertNull($session->getLastTargetId());
 		self::assertNull($session->getLastAttackNs());
 		self::assertNull($session->getLastInputTick());
 		self::assertNull($session->getLastPlaceNs());
 		self::assertNull($session->getLastBreakNs());
-		self::assertNull($session->getVelocity()->getMotion(20, 100));
+		self::assertNull($session->getMovements()->getMotion(20, 100));
 		self::assertTrue($session->hasAlerts());
 		self::assertSame(["test" => 1], $session->getLevels(20));
 	}
@@ -74,7 +90,7 @@ final class PlayerSessionTest extends TestCase{
 		$world = $this->createStub(World::class);
 		$world->method("isLoaded")->willReturn(true);
 		$session->recordMovement(new Position(0, 64, 0, null), new Position(10, 64, 0, AltayWorld::from($world)), 5, false);
-		self::assertNull($session->getPositions()->getAtOrBefore(4));
+		self::assertNull($session->getMovements()->getAtOrBefore(4));
 		self::assertNull($session->getMovements()->getDelta());
 		self::assertNull($session->getSetbackPosition());
 	}
