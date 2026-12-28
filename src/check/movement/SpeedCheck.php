@@ -20,12 +20,14 @@ final class SpeedCheck{
 	private int $carryTicks = 0;
 
 	public function reset(bool $clearMomentum = false) : void{
-		if($clearMomentum){
+		if($clearMomentum && $this->carryTicks !== 0){
 			$this->peakSpeed = 0.0;
 			$this->carryTicks = 0;
 		}
-		$this->excess = 0.0;
-		$this->overLimit = 0;
+		if($this->excess !== 0.0 || $this->overLimit !== 0){
+			$this->excess = 0.0;
+			$this->overLimit = 0;
+		}
 	}
 
 	public function record(float $horizontalSquared, float $attribute, float $impulse, float $precision) : bool{

@@ -252,13 +252,19 @@ final class MovementChecks{
 		}
 
 		if($grounded && $wasGrounded && $horizontal === 0.0 && $dy === 0.0){
-			$this->phase?->reset();
-			$this->noSlow?->reset();
+			if($this->motionTicks === 0){
+				$this->phase?->reset();
+				$this->noSlow?->reset();
+			}
 			if($this->skipSpeed === 0 && $this->motionTicks === 0){
 				$this->setback->recordGround($feet);
 			}
-			$this->skipSpeed = max(0, $this->skipSpeed - 1);
-			$this->skipFly = max(0, $this->skipFly - 1);
+			if($this->skipSpeed > 0){
+				--$this->skipSpeed;
+			}
+			if($this->skipFly > 0){
+				--$this->skipFly;
+			}
 			$this->speed?->reset(true);
 			$this->resetVertical();
 			return null;
@@ -266,21 +272,24 @@ final class MovementChecks{
 		++$this->samples;
 		$terrain = MovementTerrain::NORMAL;
 		$size = null;
-		$stable = ($this->phase !== null || $this->noSlow !== null) && $this->canCheckTerrain($player);
-		//recordMotion already reset both checks, and they stay idle until motion expires
-		if($this->phase !== null && $this->motionTicks === 0){
-			if(!$stable || $horizontal === 0.0){
-				$this->phase->reset();
-			}else{
-				$size = $player->getSize();
-				if($this->phase->record($last, $feet, $size, $latency, $nowNs)){
-					$this->noSlow?->reset();
-					return PhaseCheck::NAME;
+		//recordMotion already reset both checks until the impulse expires
+		$item = null;
+		if($this->motionTicks === 0){
+			$stable = ($this->phase !== null || $this->noSlow !== null) && $this->canCheckTerrain($player);
+			if($this->phase !== null){
+				if(!$stable || $horizontal === 0.0){
+					$this->phase->reset();
+				}else{
+					$size = $player->getSize();
+					if($this->phase->record($last, $feet, $size, $latency, $nowNs)){
+						$this->noSlow?->reset();
+						return PhaseCheck::NAME;
+					}
 				}
 			}
+			$item = $this->noSlow !== null && $usingItemKnown && $stable && $grounded && $wasGrounded &&
+				abs($dy) < 0.001 && $player->isUsingItem() ? $player->getSlowingItemId() : null;
 		}
-		$item = $this->noSlow !== null && $usingItemKnown && $stable && $grounded && $wasGrounded &&
-			abs($dy) < 0.001 && $player->isUsingItem() ? $player->getSlowingItemId() : null;
 		//check takeoff and fast movement immediately, then sample ordinary jumps every four inputs
 		$inspect = $grounded ? $horizontal > 0.09 || $item !== null :
 			$wasGrounded || $horizontal > 0.1764 || ($dy > -0.5 && ($tick & 3) === ($player->getId() & 3));
