@@ -39,16 +39,16 @@ final class TransactionListener implements Listener{
 			if($position === false){
 				continue;
 			}
-			$movingId = $packet instanceof MoveActorAbsolutePacket || $packet instanceof MovePlayerPacket ? $packet->actorRuntimeId : null;
+			if($position !== null && ($packet instanceof MoveActorAbsolutePacket || $packet instanceof MovePlayerPacket)){
+				$this->sessions->recordMovement($event->getTargets(), $packet->actorRuntimeId, $position, $this->recorder, $this->task, $nowNs);
+				continue;
+			}
 			foreach($event->getTargets() as $target){
 				$player = $target->getPlayer();
 				if($player === null || ($session = $this->sessions->get($player)) === null){
 					continue;
 				}
-				$changed = $movingId !== null && $movingId !== $session->actorId && $position !== null ?
-					$session->recordActor($movingId, $position) :
-					$this->recorder->collect($session, $packet, $position, $nowNs);
-				if($changed){
+				if($this->recorder->collect($session, $packet, $position, $nowNs)){
 					$this->task->schedule($target, $session->getLatency());
 				}
 			}

@@ -97,6 +97,27 @@ final class TransactionListenerTest extends TestCase{
 		self::assertSame(0, $queue->getPendingCount());
 	}
 
+	public function testOwnCorrectionAndViewerMovementInOneBroadcast() : void{
+		$viewer = new SimulatedPlayer("Viewer");
+		$observer = $this->sessions->add($viewer);
+		$connection = new SimulatedConnection($viewer);
+		$unknown = new SimulatedConnection(new SimulatedPlayer("Unknown"));
+		$id = $this->session->actorId;
+		$position = new Vector3(2, 65, 3);
+		$move = MoveActorAbsolutePacket::create($id, clone $position, 0, 0, 0, 0);
+		$this->listener->onSend(new DataPacketSendEvent([$connection, $unknown, $this->connection], [$move]));
+		$move->position->x = 50;
+		$this->task->onRun();
+		self::assertSame(0, $unknown->probes);
+		$now = hrtime(true) + 2_000_000_000;
+		self::assertTrue($observer->getLatency()->acknowledge($connection->probeId ?? throw new \LogicException(), $now));
+		self::assertEquals($position, $observer->getTransactions()->getConfirmed()->getActorPosition($id));
+		self::assertNull($observer->getTransactions()->getConfirmed()->getCorrection());
+		self::assertNull($this->session->getTransactions()->getConfirmed()->getCorrection());
+		self::assertTrue($this->session->getLatency()->acknowledge($this->connection->probeId ?? throw new \LogicException(), $now));
+		self::assertEquals($position, $this->session->getTransactions()->getConfirmed()->getCorrection());
+	}
+
 	public function testBroadcastIsolationDeltaAndRemoval() : void{
 		$other = new SimulatedPlayer("Other");
 		$otherSession = $this->sessions->add($other);

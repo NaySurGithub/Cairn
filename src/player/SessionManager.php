@@ -5,8 +5,12 @@ declare(strict_types=1);
 namespace cairn\player;
 
 use cairn\network\LatencyTracker;
+use cairn\network\TransactionTask;
 use cairn\platform\altay\AltayPlayer;
+use cairn\platform\bedrock\TransactionRecorder;
 use cairn\plugin\CairnConfig;
+use pocketmine\math\Vector3;
+use pocketmine\network\mcpe\NetworkSession;
 use pocketmine\player\Player;
 use function hrtime;
 
@@ -33,6 +37,23 @@ final class SessionManager{
 
 	public function get(Player $player) : ?PlayerSession{
 		return $this->sessions[$player] ?? null;
+	}
+
+	/** @param NetworkSession[] $targets */
+	public function recordMovement(array $targets, int $id, Vector3 $position, TransactionRecorder $recorder, TransactionTask $task, int $nowNs) : void{
+		$sessions = $this->sessions;
+		foreach($targets as $target){
+			$player = $target->getPlayer();
+			if($player === null || ($session = $sessions[$player] ?? null) === null){
+				continue;
+			}
+			$changed = $id === $session->actorId ?
+				$recorder->recordPosition($session, $id, $position, $nowNs) :
+				$session->recordActor($id, $position);
+			if($changed){
+				$task->schedule($target, $session->getLatency());
+			}
+		}
 	}
 
 	public function getConfig() : CairnConfig{
