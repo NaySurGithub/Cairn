@@ -72,6 +72,11 @@ final class KillAuraCheck{
 			$this->reset();
 			return false;
 		}
+		if($this->pending === null && $this->evidence === 0 && $this->multiEvidence === 0 && $this->targets === []){
+			$this->previous = $this->input;
+			$this->input = $frame;
+			return false;
+		}
 		if($this->evidence !== 0 && $frame->timeNs - $this->lastEvidenceNs > self::MAX_ATTACK_GAP_NS){
 			$this->evidence = $this->multiEvidence = 0;
 		}

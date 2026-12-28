@@ -72,7 +72,7 @@ final class AutoClickerCheck{
 	}
 
 	public function recordInput(int $sequence, int $mode, int $nowNs) : void{
-		if($this->mode !== null && ($this->mode !== $mode || $sequence !== $this->sequence + 1 ||
+		if($this->lastClick !== null && ($this->mode !== $mode || $sequence !== $this->sequence + 1 ||
 			$nowNs - $this->inputNs > 250_000_000 || $nowNs < $this->inputNs)){
 			$this->reset();
 		}
