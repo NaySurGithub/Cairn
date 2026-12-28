@@ -81,7 +81,8 @@ final class PacketReader{
 			$x = LE::readFloat($in);
 			$z = LE::readFloat($in);
 			LE::readFloat($in); //head yaw
-			$flags = self::readMovementFlags($in);
+			$count = VarInt::readUnsignedInt($in);
+			$flags = $count === 0 ? 0 : self::readMovementFlags($in, $count);
 			if($flags === null){
 				return null;
 			}
@@ -106,8 +107,7 @@ final class PacketReader{
 		}
 	}
 
-	private static function readMovementFlags(ByteBufferReader $in) : ?int{
-		$count = VarInt::readUnsignedInt($in);
+	private static function readMovementFlags(ByteBufferReader $in, int $count) : ?int{
 		if($count > Flags::NUMBER_OF_FLAGS){
 			return null;
 		}

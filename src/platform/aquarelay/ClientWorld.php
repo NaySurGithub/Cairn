@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace cairn\platform\aquarelay;
 
+use cairn\network\AcknowledgedState;
 use cairn\network\TransactionQueue;
 use cairn\state\BlockSection;
 use cairn\state\BlockState;
@@ -16,6 +17,7 @@ use function floor;
 use function round;
 
 final class ClientWorld implements WorldView{
+	private readonly AcknowledgedState $confirmed;
 	private bool $active = true;
 	private int $nowNs = 0;
 	private int $wireRevision = -1;
@@ -31,17 +33,22 @@ final class ClientWorld implements WorldView{
 
 	private bool $lastSupport;
 	private int|float|null $supportY = null;
+	private int|float $supportX;
+	private int|float $supportZ;
+	private float $supportWidth;
 	private int $supportMinX;
 	private int $supportMaxX;
 	private int $supportMinZ;
 	private int $supportMaxZ;
 
-	public function __construct(private TransactionQueue $queue, private ?BlockPalette $palette){}
+	public function __construct(private TransactionQueue $queue, private ?BlockPalette $palette){
+		$this->confirmed = $queue->getConfirmed();
+	}
 
 	public function beginInput(int $nowNs) : void{
 		$this->nowNs = $nowNs;
 		$wire = $this->queue->terrainRevision();
-		$confirmed = $this->queue->getConfirmed()->terrainRevision();
+		$confirmed = $this->confirmed->terrainRevision();
 		if($wire !== $this->wireRevision || $confirmed !== $this->confirmedRevision){
 			$this->wireRevision = $wire;
 			$this->confirmedRevision = $confirmed;
@@ -94,7 +101,7 @@ final class ClientWorld implements WorldView{
 		if(!$this->active || $this->palette === null || $this->queue->hasUnsettledSection($key, $this->nowNs)){
 			return null;
 		}
-		$section = $this->queue->getConfirmed()->getSection($key);
+		$section = $this->confirmed->getSection($key);
 		if($section !== null){
 			if(count($this->sections) >= 16){
 				$this->sections = [];
@@ -130,8 +137,7 @@ final class ClientWorld implements WorldView{
 		if($section === null || $this->palette === null){
 			return null;
 		}
-		$confirmed = $this->queue->getConfirmed();
-		$extra = $confirmed->getSectionBlock($key, $x, $y, $z, 1) ?? $section->runtimeId($x, $y, $z, 1);
+		$extra = $this->confirmed->getSectionBlock($key, $x, $y, $z, 1) ?? $section->runtimeId($x, $y, $z, 1);
 		if($extra !== null){
 			$block = $this->palette->get($extra);
 			if($block === null || $block->hazard || $block->solid || $block->terrain !== 0){
@@ -140,7 +146,7 @@ final class ClientWorld implements WorldView{
 		}elseif($section->hasLayer(1)){
 			return null;
 		}
-		$id = $confirmed->getSectionBlock($key, $x, $y, $z, 0) ?? $section->runtimeId($x, $y, $z, 0);
+		$id = $this->confirmed->getSectionBlock($key, $x, $y, $z, 0) ?? $section->runtimeId($x, $y, $z, 0);
 		if($id === null){
 			if($section->hasLayer(0)){
 				return null;
@@ -153,6 +159,11 @@ final class ClientWorld implements WorldView{
 	}
 
 	public function standingSupport(Position $position, float $width) : ?bool{
+		//stationary inputs can reuse a known result without rounding the footprint again
+		if($this->supportY === $position->y && $this->supportX === $position->x &&
+			$this->supportZ === $position->z && $this->supportWidth === $width && $width >= 0.000002){
+			return $this->lastSupport;
+		}
 		//moving within the same footprint doesn't change any of the blocks being tested
 		$radius = $width * 0.5;
 		$xMin = (int) floor($position->x - $radius);
@@ -162,6 +173,9 @@ final class ClientWorld implements WorldView{
 		if($this->supportY === $position->y && $radius >= 0.000001 &&
 			$this->supportMinX === $xMin && $this->supportMaxX === $xMax &&
 			$this->supportMinZ === $zMin && $this->supportMaxZ === $zMax){
+			$this->supportX = $position->x;
+			$this->supportZ = $position->z;
+			$this->supportWidth = $width;
 			return $this->lastSupport;
 		}
 		if(!$this->isInLoadedTerrain($position)){
@@ -198,6 +212,9 @@ final class ClientWorld implements WorldView{
 			}
 		}
 		$this->supportY = $position->y;
+		$this->supportX = $position->x;
+		$this->supportZ = $position->z;
+		$this->supportWidth = $width;
 		$this->supportMinX = $xMin;
 		$this->supportMaxX = $xMax;
 		$this->supportMinZ = $zMin;

@@ -6,6 +6,7 @@ namespace cairn\platform\aquarelay;
 
 use aquarelay\player\Player;
 use aquarelay\server\BackendServer;
+use cairn\network\AcknowledgedState;
 use cairn\network\LatencyTracker;
 use cairn\player\PlayerSession;
 use cairn\plugin\CairnConfig;
@@ -22,6 +23,7 @@ final class RelaySession{
 	public readonly PlayerSession $core;
 	public readonly RelayPlayer $view;
 	public bool $ready = false;
+	private readonly AcknowledgedState $confirmed;
 	private ?Vector3 $rawPosition = null;
 	private ?Vector3 $expected = null;
 	private ?int $correctionNs = null;
@@ -43,7 +45,8 @@ final class RelaySession{
 		$this->core = new PlayerSession($config, Position::at($spawn, null), $nowNs, false, $runtimeId, new LatencyTracker($stagger));
 		$this->core->setUniqueId($uniqueId);
 		$queue = $this->core->getTransactions();
-		$this->view = new RelayPlayer($player, $runtimeId, new ClientWorld($queue, $palette), $queue->getConfirmed(), $spawn);
+		$this->confirmed = $queue->getConfirmed();
+		$this->view = new RelayPlayer($player, $runtimeId, new ClientWorld($queue, $palette), $this->confirmed, $spawn);
 		$this->core->reset($this->view->getPosition(), $nowNs);
 	}
 
@@ -55,11 +58,10 @@ final class RelaySession{
 	}
 
 	public function acceptsPosition(Vector3 $position) : bool{
-		$state = $this->core->getTransactions()->getConfirmed();
-		$sent = $state->getCorrectionSentNs();
+		$sent = $this->confirmed->getCorrectionSentNs();
 		if($sent !== $this->correctionNs){
 			$this->correctionNs = $sent;
-			$this->expected = $state->getCorrection();
+			$this->expected = $this->confirmed->getCorrection();
 		}
 		if($this->expected === null){
 			return true;
@@ -103,7 +105,7 @@ final class RelaySession{
 		if($entry === null){
 			return null;
 		}
-		$size = $this->core->getTransactions()->getConfirmed()->getActorSize($id);
+		$size = $this->confirmed->getActorSize($id);
 		$width = $size["width"] ?? null;
 		$height = $size["height"] ?? null;
 		if($width === null || $height === null || !is_finite($width) || !is_finite($height) || $width <= 0 || $height <= 0 ||

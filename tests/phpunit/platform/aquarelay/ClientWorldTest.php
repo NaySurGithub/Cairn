@@ -73,6 +73,9 @@ final class ClientWorldTest extends TestCase{
 		self::assertTrue($world->standingSupport($feet, 0.6));
 		$feet->x = -0.4;
 		self::assertTrue($world->standingSupport($feet, 0.6));
+		$world->beginInput(2_300_000_000);
+		self::assertTrue($world->standingSupport($feet, 0.6));
+		self::assertNull($world->standingSupport($feet, 0.9));
 		$feet->y = 64.1;
 		self::assertFalse($world->standingSupport($feet, 0.6));
 		$feet->y = 64.0;
