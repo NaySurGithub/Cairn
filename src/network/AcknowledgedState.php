@@ -51,7 +51,25 @@ final class AcknowledgedState{
 	}
 
 	/** @internal */
-	public function apply(TransactionBatch $batch, int $sentNs) : void{
+	public function apply(ActorBatch $batch, int $sentNs) : void{
+		if($batch->clearActors){
+			$this->actors = $this->actorTimes = $this->actorSizes = [];
+		}
+		foreach($batch->actors as $id => $position){
+			if($position === null){
+				unset($this->actors[$id], $this->actorTimes[$id], $this->actorSizes[$id]);
+			}else{
+				$this->actors[$id] = $position;
+				$this->actorTimes[$id] = $sentNs;
+			}
+		}
+		while(count($this->actors) > 64){
+			$oldest = array_key_first($this->actors);
+			unset($this->actors[$oldest], $this->actorTimes[$oldest], $this->actorSizes[$oldest]);
+		}
+		if(!$batch instanceof TransactionBatch){
+			return;
+		}
 		if($batch->motion !== null){
 			$this->motion = $batch->motion;
 			$this->motionSentNs = $sentNs;
@@ -75,21 +93,6 @@ final class AcknowledgedState{
 		}
 		foreach($batch->attributes as $name => $value){
 			$this->attributes[$name] = $value;
-		}
-		if($batch->clearActors){
-			$this->actors = $this->actorTimes = $this->actorSizes = [];
-		}
-		foreach($batch->actors as $id => $position){
-			if($position === null){
-				unset($this->actors[$id], $this->actorTimes[$id], $this->actorSizes[$id]);
-			}else{
-				$this->actors[$id] = $position;
-				$this->actorTimes[$id] = $sentNs;
-			}
-		}
-		while(count($this->actors) > 64){
-			$oldest = array_key_first($this->actors);
-			unset($this->actors[$oldest], $this->actorTimes[$oldest], $this->actorSizes[$oldest]);
 		}
 		if($batch->affectsTerrain()){
 			$this->applyTerrain($batch);

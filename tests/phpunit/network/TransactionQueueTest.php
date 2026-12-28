@@ -168,6 +168,31 @@ final class TransactionQueueTest extends TestCase{
 		self::assertSame(1, $queue->getPendingCount());
 	}
 
+	public function testPromotionPreservesIntermediateMovesAndInvalidation() : void{
+		$queue = $this->latency->getTransactions();
+		$path = [];
+		for($x = 0; $x < 5; ++$x){
+			$path[] = $point = new Vector3($x, 64, 0);
+			$queue->recordActor(1, $point);
+		}
+		$queue->recordActor(2, $point);
+		$queue->recordActor(2, null);
+		self::assertFalse($queue->hasUnsettledPlayerState());
+		self::assertFalse($queue->hasUnsettledFallState());
+		self::assertFalse($queue->hasUnsettledSection("0:4:0", 0));
+		$batch = $queue->changes();
+		$batch->motion = new Vector3(0, 0.4, 0);
+		self::assertSame($batch, $queue->changes());
+		self::assertFalse($batch->isActorHistoryValid(2));
+		$queue->recordActor(1, new Vector3(5, 64, 0));
+		self::assertSame($path, $batch->getPreviousPositions(1));
+		self::assertTrue($queue->hasUnsettledFallState());
+		$queue->seal(1);
+		$queue->acknowledge(1, 2_000_000_001);
+		self::assertEquals(new Vector3(5, 64, 0), $queue->getConfirmed()->getActorPosition(1));
+		self::assertNull($queue->getConfirmed()->getActorPosition(2));
+	}
+
 	public function testActorBatchCanGainTerrainAndPlayerChangesBeforeSeal() : void{
 		$queue = $this->latency->getTransactions();
 		$queue->recordActor(1, new Vector3(1, 2, 3));

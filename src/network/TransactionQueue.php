@@ -18,10 +18,10 @@ final class TransactionQueue{
 	public const INTERPOLATION_NS = 250_000_000;
 	public const HISTORY_NS = 1_000_000_000;
 
-	/** @var array<int, TransactionBatch> */
+	/** @var array<int, ActorBatch> */
 	private array $recent = [];
-	private ?TransactionBatch $staged = null;
-	/** @var array<int, TransactionBatch> server send time of the following probe => changes */
+	private ?ActorBatch $staged = null;
+	/** @var array<int, ActorBatch> server send time of the following probe => changes */
 	private array $pending = [];
 	/** @var array<int, TransactionBatch> pending and recent terrain changes, indexed by send time */
 	private array $terrain = [];
@@ -48,7 +48,11 @@ final class TransactionQueue{
 	}
 
 	public function changes() : TransactionBatch{
-		return $this->staged ??= new TransactionBatch();
+		//only allocate player and terrain state if this probe actually needs it
+		if(!$this->staged instanceof TransactionBatch){
+			$this->staged = new TransactionBatch($this->staged);
+		}
+		return $this->staged;
 	}
 
 	public function terrainChanges() : TransactionBatch{
@@ -77,12 +81,12 @@ final class TransactionQueue{
 	}
 
 	public function hasUnsettledBlock(int $x, int $y, int $z, int $nowNs, int $historyNs = 200_000_000) : bool{
-		if($this->terrain === [] && ($this->staged === null || (!$this->staged->clearBlocks && $this->staged->blocks === []))){
+		if($this->terrain === [] && (!$this->staged instanceof TransactionBatch || (!$this->staged->clearBlocks && $this->staged->blocks === []))){
 			return false;
 		}
 		$key = "$x:$y:$z:0";
 		$liquid = "$x:$y:$z:1";
-		if(isset($this->staged->blocks[$key]) || isset($this->staged->blocks[$liquid]) || $this->staged?->clearBlocks){
+		if($this->staged instanceof TransactionBatch && (isset($this->staged->blocks[$key]) || isset($this->staged->blocks[$liquid]) || $this->staged->clearBlocks)){
 			return true;
 		}
 		foreach($this->terrain as $batch){
@@ -95,9 +99,10 @@ final class TransactionQueue{
 	}
 
 	public function recordPlayerState(string $name, bool|int|float $value) : void{
-		$last = $this->staged->playerState[$name] ?? null;
+		$last = $this->staged instanceof TransactionBatch ? ($this->staged->playerState[$name] ?? null) : null;
 		if($last === null && isset($this->propertyProbes[$name])){
-			$last = $this->pending[$this->propertyProbes[$name]]->playerState[$name] ?? null;
+			$pending = $this->pending[$this->propertyProbes[$name]] ?? null;
+			$last = $pending instanceof TransactionBatch ? ($pending->playerState[$name] ?? null) : null;
 		}
 		if($value !== ($last ?? $this->confirmed->playerState($name))){
 			$this->changes()->playerState[$name] = $value;
@@ -105,7 +110,7 @@ final class TransactionQueue{
 	}
 
 	public function hasUnsettledSection(string $key, int $nowNs) : bool{
-		if($this->staged !== null && self::affectsSection($this->staged, $key)){
+		if($this->staged instanceof TransactionBatch && self::affectsSection($this->staged, $key)){
 			return true;
 		}
 		foreach($this->terrain as $batch){
@@ -123,7 +128,7 @@ final class TransactionQueue{
 	}
 
 	public function hasUnsettledFallState() : bool{
-		return ($this->staged !== null && self::affectsFall($this->staged)) ||
+		return ($this->staged instanceof TransactionBatch && self::affectsFall($this->staged)) ||
 			($this->fallStateNs !== null && isset($this->pending[$this->fallStateNs]));
 	}
 
@@ -134,7 +139,7 @@ final class TransactionQueue{
 	}
 
 	public function hasUnsettledPlayerState() : bool{
-		return ($this->staged !== null && $this->staged->affectsPlayerState()) ||
+		return ($this->staged instanceof TransactionBatch && $this->staged->affectsPlayerState()) ||
 			($this->playerStateNs !== null && isset($this->pending[$this->playerStateNs]));
 	}
 
@@ -181,7 +186,7 @@ final class TransactionQueue{
 			return false;
 		}
 		$first = $this->staged === null;
-		$batch = $this->staged ??= new TransactionBatch();
+		$batch = $this->staged ??= new ActorBatch();
 		if($position === null){
 			unset($this->sentActors[$id]);
 		}else{
@@ -317,10 +322,12 @@ final class TransactionQueue{
 				$this->pendingBounds = null;
 			}
 			$this->pending[$sentNs] = $this->staged;
-			if($this->staged->affectsTerrain()){
-				$this->terrain[$sentNs] = $this->staged;
+			if($this->staged instanceof TransactionBatch){
+				if($this->staged->affectsTerrain()){
+					$this->terrain[$sentNs] = $this->staged;
+				}
+				$this->indexPlayerState($this->staged, $sentNs);
 			}
-			$this->indexPlayerState($this->staged, $sentNs);
 			$this->staged = null;
 		}
 	}
@@ -371,13 +378,13 @@ final class TransactionQueue{
 			$this->confirmed->clear();
 		}else{
 			$this->confirmed->clearSpatialChanges();
-			if($this->staged?->hasPersistentChanges()){
+			if($this->staged instanceof TransactionBatch && $this->staged->hasPersistentChanges()){
 				$this->staged->clearSpatialChanges();
 			}else{
 				$this->staged = null;
 			}
 			foreach($this->pending as $time => $batch){
-				if($batch->hasPersistentChanges()){
+				if($batch instanceof TransactionBatch && $batch->hasPersistentChanges()){
 					$batch->clearSpatialChanges();
 					$this->indexPlayerState($batch, $time);
 				}else{
