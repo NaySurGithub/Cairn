@@ -6,6 +6,7 @@ namespace cairn\check\movement;
 
 use cairn\movement\MovementSetback;
 use cairn\movement\MovementTerrain;
+use cairn\network\AcknowledgedState;
 use cairn\network\LatencyTracker;
 use cairn\state\Attribute;
 use cairn\state\CorrectablePlayer;
@@ -13,6 +14,7 @@ use cairn\state\EffectIds;
 use cairn\state\GameMode;
 use cairn\state\PlayerView;
 use cairn\state\Position;
+use cairn\state\Size;
 use pocketmine\math\Vector3;
 use function abs;
 use function ceil;
@@ -270,6 +272,10 @@ final class MovementChecks{
 			return null;
 		}
 		++$this->samples;
+		//recordMotion already cleared phase and item use. a short grounded step needs only speed
+		if($grounded && $wasGrounded && $this->motionTicks > 0 && $horizontal <= 0.09){
+			return $this->recordGround($player, $feet, $horizontal, $state, $latency, $nowNs, null);
+		}
 		$terrain = MovementTerrain::NORMAL;
 		$size = null;
 		//recordMotion already reset both checks until the impulse expires
@@ -306,10 +312,13 @@ final class MovementChecks{
 				$this->skipFly = max($this->skipFly, $terrain === MovementTerrain::BOUNCE ? 60 : 8);
 			}
 		}
-		//the input reflecting an effect can arrive a round trip after we sent it
-		$effectNs = $state->hasEffects() ? $nowNs - ($latency->getRttNs($nowNs) ?? 0) - $latency->getJitterAllowanceNs($nowNs) : null;
-		$speed = false;
-		$noSlow = false;
+		if(!$grounded){
+			if($this->motionTicks === 0){
+				$this->noSlow?->reset();
+			}
+			return $this->recordAir($player, $last, $feet, $dy, $latency, $nowNs, $size, $inspect ? $terrain : null);
+		}
+
 		if($item !== null && ($terrain !== MovementTerrain::NORMAL || $size === null || $latency->getReachWindowNs($nowNs) === null ||
 			$queue->hasUnsettledPlayerState() ||
 			MovementTerrain::hasUnsettledFloor($feet, $size, $queue, $nowNs) ||
@@ -321,34 +330,65 @@ final class MovementChecks{
 			$this->noSlow?->reset();
 		}
 		//the landing segment still includes air travel. allow two more inputs for momentum
-		if($grounded && !$wasGrounded){
+		if(!$wasGrounded){
 			$this->skipSpeed = max($this->skipSpeed, 3);
 		}
-		if(!$grounded || $this->skipSpeed > 0){
-			if($this->skipSpeed > 0){
-				--$this->skipSpeed;
-			}
-			$this->speed?->reset(!$grounded);
-		}else{
-			if($this->speed !== null || $item !== null){
-				$attribute = max($player->getMovementSpeed(), $state->getAttribute(Attribute::MOVEMENT_SPEED) ?? 0.0);
-				$minimum = 0.13;
-				if($effectNs !== null && ($amplifier = $state->getEffectAmplifier(EffectIds::SPEED, $effectNs)) !== null){
+		return $this->recordGround($player, $feet, $horizontal, $state, $latency, $nowNs, $item);
+	}
+
+	/** @return SpeedCheck::NAME|NoSlowCheck::NAME|null */
+	private function recordGround(PlayerView $player, Position $feet, float $horizontal, AcknowledgedState $state, LatencyTracker $latency, int $nowNs, ?int $item) : ?string{
+		if($this->skipFly > 0){
+			--$this->skipFly;
+		}
+		if($this->verticalActive){
+			$this->resetVertical();
+		}
+		if($this->skipSpeed > 0){
+			--$this->skipSpeed;
+			$this->speed?->reset();
+			return null;
+		}
+
+		$speed = $noSlow = false;
+		if($this->speed !== null || $item !== null){
+			$attribute = max($player->getMovementSpeed(), $state->getAttribute(Attribute::MOVEMENT_SPEED) ?? 0.0);
+			$minimum = 0.13;
+			if($state->hasEffects()){
+				$effectNs = self::effectTime($latency, $nowNs);
+				if(($amplifier = $state->getEffectAmplifier(EffectIds::SPEED, $effectNs)) !== null){
 					$minimum *= 1.0 + 0.2 * ($amplifier + 1);
 				}
-				$precision = max(abs($feet->x), abs($feet->z)) / 8_388_608.0;
-				$attribute = max($attribute, $minimum);
-				$speed = $this->speed?->record($horizontal, $attribute, $this->horizontalImpulse, $precision) ?? false;
-				if($item !== null){
-					$noSlow = $this->noSlow->record($horizontal, $attribute, $precision, $item);
-				}
 			}
-			//grounded steps over liquid would evict the bank before Jesus can flag
-			if(!$noSlow && $this->motionTicks === 0 && ($this->speed?->isWithinLimit() ?? true) && !$this->jesus?->isOverLiquid()){
-				$this->setback->recordGround($feet);
+			$precision = max(abs($feet->x), abs($feet->z)) / 8_388_608.0;
+			$attribute = max($attribute, $minimum);
+			$speed = $this->speed?->record($horizontal, $attribute, $this->horizontalImpulse, $precision) ?? false;
+			if($item !== null && $this->noSlow !== null){
+				$noSlow = $this->noSlow->record($horizontal, $attribute, $precision, $item);
 			}
 		}
-		if($grounded || $this->skipFly > 0 || $this->verticalTicks > 0 || !$player->hasGravity() ||
+		//grounded steps over liquid would evict the bank before Jesus can flag
+		if(!$noSlow && $this->motionTicks === 0 && ($this->speed?->isWithinLimit() ?? true) && !$this->jesus?->isOverLiquid()){
+			$this->setback->recordGround($feet);
+		}
+		return $speed ? SpeedCheck::NAME : ($noSlow ? NoSlowCheck::NAME : null);
+	}
+
+	private static function effectTime(LatencyTracker $latency, int $nowNs) : int{
+		//the input reflecting an effect can arrive a round trip after we sent it
+		return $nowNs - ($latency->getRttNs($nowNs) ?? 0) - $latency->getJitterAllowanceNs($nowNs);
+	}
+
+	/** @return AirJumpCheck::NAME|FlyCheck::NAME|null */
+	private function recordAir(PlayerView $player, Position $last, Position $feet, float $dy, LatencyTracker $latency, int $nowNs, ?Size $size, ?int $terrain) : ?string{
+		if($this->skipSpeed > 0){
+			--$this->skipSpeed;
+		}
+		$this->speed?->reset(true);
+		$queue = $latency->getTransactions();
+		$state = $queue->getConfirmed();
+		$effectNs = $state->hasEffects() ? self::effectTime($latency, $nowNs) : null;
+		if($this->skipFly > 0 || $this->verticalTicks > 0 || !$player->hasGravity() ||
 			$player->getAllowFlight() || ($effectNs !== null && $state->getEffectAmplifier(EffectIds::LEVITATION, $effectNs) !== null)){
 			if($this->skipFly > 0){
 				--$this->skipFly;
@@ -381,7 +421,7 @@ final class MovementChecks{
 			$fly = $this->fly?->record($dy, max($this->takeoffJump, $jump), $slow, $precision) ?? false;
 			if($pending || $airJump || $fly){
 				$size ??= $player->getSize();
-				if(!$inspect){
+				if($terrain === null){
 					$terrain = MovementTerrain::inspect($feet, $size);
 				}
 				if($terrain > MovementTerrain::SLIPPERY || MovementTerrain::hasSupport($feet, $size) ||
@@ -398,7 +438,7 @@ final class MovementChecks{
 		}else{
 			$this->resetVertical();
 		}
-		return $speed ? SpeedCheck::NAME : ($noSlow ? NoSlowCheck::NAME : null);
+		return null;
 	}
 
 	public function getMeasurement(string $name) : string{
