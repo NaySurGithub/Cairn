@@ -22,6 +22,7 @@ use pocketmine\network\mcpe\protocol\types\PlayMode;
 use function ord;
 use function strlen;
 use function substr_compare;
+use function unpack;
 
 final class PacketReader{
 	private const TRANSITIONS = (1 << Flags::HANDLED_TELEPORT) | (1 << Flags::IN_CLIENT_PREDICTED_VEHICLE) |
@@ -31,16 +32,11 @@ final class PacketReader{
 	//delta, five absent optionals, analogue input, camera orientation and raw movement
 	private const TAIL_BYTES = 12 + 5 + 8 + 12 + 8;
 
-	private static function payload(string $raw, int $packetId) : ?ByteBufferReader{
-		$in = new ByteBufferReader($raw);
-		return VarInt::readUnsignedInt($in) === $packetId ? $in : null;
-	}
-
 	/** @return array{int, Vector3}|null */
 	public static function actorPosition(string $raw) : ?array{
 		try{
-			$in = self::payload($raw, MoveActorAbsolutePacket::NETWORK_ID);
-			if($in === null){
+			$in = new ByteBufferReader($raw);
+			if(VarInt::readUnsignedInt($in) !== MoveActorAbsolutePacket::NETWORK_ID){
 				return null;
 			}
 			$id = VarInt::readUnsignedLong($in);
@@ -59,9 +55,7 @@ final class PacketReader{
 		if(strlen($raw) !== 10 || ord($raw[0]) !== NetworkStackLatencyPacket::NETWORK_ID){
 			return null;
 		}
-		$in = new ByteBufferReader($raw);
-		Byte::readUnsigned($in);
-		return LE::readUnsignedLong($in);
+		return unpack("P", $raw, 1)[1];
 	}
 
 	/** Leave other layouts and state transitions to the proxy's full packet decoder. */
@@ -70,9 +64,13 @@ final class PacketReader{
 			$protocol !== ProtocolInfo::PROTOCOL_1_26_70){
 			return null;
 		}
+		// The five optional fields must be absent at their fixed distance from the end.
+		if(strlen($raw) < self::TAIL_BYTES || substr_compare($raw, "\0\0\0\0\0", 12 - self::TAIL_BYTES, 5) !== 0){
+			return null;
+		}
 		try{
-			$in = self::payload($raw, PlayerAuthInputPacket::NETWORK_ID);
-			if($in === null){
+			$in = new ByteBufferReader($raw);
+			if(VarInt::readUnsignedInt($in) !== PlayerAuthInputPacket::NETWORK_ID){
 				return null;
 			}
 			$pitch = LE::readFloat($in);
@@ -83,8 +81,8 @@ final class PacketReader{
 			$x = LE::readFloat($in);
 			$z = LE::readFloat($in);
 			LE::readFloat($in); //head yaw
-			$flags = self::readFlags($in);
-			if($flags === null || ($flags & self::TRANSITIONS) !== 0){
+			$flags = self::readMovementFlags($in);
+			if($flags === null){
 				return null;
 			}
 			$mode = VarInt::readUnsignedInt($in);
@@ -96,7 +94,7 @@ final class PacketReader{
 			$interactionPitch = LE::readFloat($in);
 			$interactionYaw = LE::readFloat($in);
 			$tick = VarInt::readUnsignedLong($in);
-			if($in->getUnreadLength() !== self::TAIL_BYTES || substr_compare($raw, "\0\0\0\0\0", $in->getOffset() + 12, 5) !== 0){
+			if($in->getUnreadLength() !== self::TAIL_BYTES){
 				return null;
 			}
 			$position = $previous !== null && $previous->x === $px && $previous->y === $py && $previous->z === $pz ?
@@ -108,7 +106,7 @@ final class PacketReader{
 		}
 	}
 
-	private static function readFlags(ByteBufferReader $in) : ?int{
+	private static function readMovementFlags(ByteBufferReader $in) : ?int{
 		$count = VarInt::readUnsignedInt($in);
 		if($count > Flags::NUMBER_OF_FLAGS){
 			return null;
@@ -116,10 +114,14 @@ final class PacketReader{
 		$flags = 0;
 		for($i = 0; $i < $count; ++$i){
 			$flag = VarInt::readSignedInt($in);
-			if($flag < 0 || $flag >= 64 || ($flags & (1 << $flag)) !== 0){
+			if($flag < 0 || $flag >= 64){
 				return null;
 			}
-			$flags |= 1 << $flag;
+			$bit = 1 << $flag;
+			if((($flags | self::TRANSITIONS) & $bit) !== 0){
+				return null;
+			}
+			$flags |= $bit;
 		}
 		return $flags;
 	}

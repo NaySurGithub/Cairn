@@ -27,31 +27,29 @@ final class InputProcessor{
 	public function __construct(private ViolationPolicy $violations, private Profiler $profiler){}
 
 	public function input(PlayerView $player, PlayerSession $session, Input $input, CairnConfig $config, int $nowNs, bool $movementKnown = true, bool $velocityKnown = true, bool $combat = true, bool $cancelMovement = true, bool $usingItemKnown = true, bool $fallKnown = true) : bool{
-		$profile = $this->profiler->isEnabled();
-		$latency = $session->getLatency();
-		$cancel = false;
 		$failed = $session->recordInput($input->tick, $nowNs);
-		$sequence = $session->getInputSequence();
 		$movement = $session->getMovementChecks();
 		if($movement !== null && !$movement->getSetback()->acceptsPosition($input->position)){
 			$session->resetCombat();
 			$session->getFallObservation()?->reset();
 			return true;
 		}
+		$profile = $this->profiler->isEnabled();
+		$latency = $session->getLatency();
+		$sequence = $session->getInputSequence();
 		if($profile){
 			$this->profiler->record(InputRateCheck::NAME, hrtime(true) - $nowNs);
 		}
-		if($failed && $this->violations->handle($player, $session, InputRateCheck::NAME, $config->inputRate, $nowNs)){
-			$cancel = true;
-		}elseif($session->shouldCancelInput($nowNs)){
-			$cancel = true;
-		}
+		$cancel = ($failed && $this->violations->handle($player, $session, InputRateCheck::NAME, $config->inputRate, $nowNs)) ||
+			$session->shouldCancelInput($nowNs);
 
 		if($movement !== null && $movementKnown){
 			if($cancel){
 				$movement->discardInput();
 			}else{
-				$startNs = $profile ? hrtime(true) : null;
+				if($profile){
+					$startNs = hrtime(true);
+				}
 				$check = $movement->recordInput($player, $latency, $sequence, $nowNs);
 				if($check !== null){
 					$rules = match($check){
@@ -64,25 +62,26 @@ final class InputProcessor{
 						$cancel = true;
 					}
 				}
-				if($startNs !== null){
+				if($profile){
 					$this->profiler->record("movement-checks", hrtime(true) - $startNs);
 				}
 			}
 		}
 
-		$velocity = $session->getVelocityChecks();
-		if($velocityKnown && $velocity !== null && $velocity->isTracking()){
+		if($velocityKnown && ($velocity = $session->getVelocityChecks()) !== null && $velocity->isTracking()){
 			if($cancel){
 				$velocity->discard();
 			}else{
-				$startNs = $profile ? hrtime(true) : null;
+				if($profile){
+					$startNs = hrtime(true);
+				}
 				foreach($velocity->recordInput($player, $input, $latency, $sequence, $nowNs) as $name => $detail){
 					$rules = $name === VelocityAxisCheck::HORIZONTAL ? $config->velocityA : $config->velocityB;
 					if($this->violations->handle($player, $session, $name, $rules, $nowNs, $detail) && $cancelMovement){
 						$cancel = true;
 					}
 				}
-				if($startNs !== null){
+				if($profile){
 					$this->profiler->record("velocity-checks", hrtime(true) - $startNs);
 				}
 			}
@@ -129,9 +128,11 @@ final class InputProcessor{
 				$aim->reset();
 				return $cancel;
 			}
-			$startNs = $profile ? hrtime(true) : null;
+			if($profile){
+				$startNs = hrtime(true);
+			}
 			$aim->recordInput($sequence, $input->mode, $input->yaw, $input->pitch, $input->position, $nowNs);
-			if($startNs !== null){
+			if($profile){
 				$this->profiler->record(AimAssistCheck::NAME, hrtime(true) - $startNs);
 			}
 		}

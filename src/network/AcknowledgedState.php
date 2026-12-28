@@ -103,18 +103,19 @@ final class AcknowledgedState{
 				];
 			}
 		}
-		if($batch->playerState !== []){
-			$this->playerState = $batch->playerState + $this->playerState;
+		foreach($batch->playerState as $name => $value){
+			$this->playerState[$name] = $value;
 		}
 	}
 
 	private function applyTerrain(TransactionBatch $batch) : void{
-		if($batch->clearBlocks){
-			$this->blocks = [];
-		}
-		foreach($batch->blocks as $key => $runtimeId){
-			unset($this->blocks[$key]);
-			$this->blocks[$key] = $runtimeId;
+		if($batch->clearBlocks || $this->blocks === []){
+			$this->blocks = $batch->blocks;
+		}else{
+			foreach($batch->blocks as $key => $runtimeId){
+				unset($this->blocks[$key]);
+				$this->blocks[$key] = $runtimeId;
+			}
 		}
 		while(count($this->blocks) > 256){
 			unset($this->blocks[array_key_first($this->blocks)]);
@@ -132,13 +133,18 @@ final class AcknowledgedState{
 			}
 		}
 		foreach($batch->sectionBlocks as $key => $updates){
-			if(isset($this->sections[$key])){
-				$blocks = $updates + ($this->sectionBlocks[$key] ?? []);
-				if(count($blocks) <= 128){
-					$this->sectionBlocks[$key] = $blocks;
-				}else{
-					unset($this->sections[$key], $this->sectionBlocks[$key]);
+			if(!isset($this->sections[$key])){
+				continue;
+			}
+			if(!isset($this->sectionBlocks[$key])){
+				$this->sectionBlocks[$key] = $updates;
+			}else{
+				foreach($updates as $position => $runtimeId){
+					$this->sectionBlocks[$key][$position] = $runtimeId;
 				}
+			}
+			if(count($this->sectionBlocks[$key]) > 128){
+				unset($this->sections[$key], $this->sectionBlocks[$key]);
 			}
 		}
 		if($batch->chunkBounds !== null){
@@ -234,6 +240,6 @@ final class AcknowledgedState{
 	}
 
 	public function getBlockRuntimeId(int $x, int $y, int $z, int $layer = 0) : ?int{
-		return $this->blocks["$x:$y:$z:$layer"] ?? null;
+		return $this->blocks !== [] ? ($this->blocks["$x:$y:$z:$layer"] ?? null) : null;
 	}
 }

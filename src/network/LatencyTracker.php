@@ -52,22 +52,22 @@ final class LatencyTracker{
 	public function beginProbe(int $nowNs, bool $scheduled = false) : ?int{
 		$baseNs = $nowNs;
 		if($this->lastProbeNs !== null){
-			if(!$this->transactions->hasChanges()){
-				if($nowNs - $this->lastProbeNs < self::INTERVAL_NS){
-					return null;
-				}
-			}elseif($this->stagger){
+			if($this->stagger){
 				//allow half a tick of skew between the first input and the scheduler heartbeat
 				if($nowNs - $this->lastProbeNs < 25_000_000){
 					return null;
 				}
-			}else{
+			}elseif($nowNs < $this->transactionDueNs){
 				//a slightly early heartbeat shouldn't move half the players into the other group
-				if($nowNs + ($scheduled ? 5_000_000 : 0) < $this->transactionDueNs){
+				if(!$scheduled || $nowNs + 5_000_000 < $this->transactionDueNs){
 					return null;
 				}
 				//carry early time forward, but always measure RTT from the actual send
-				$baseNs = max($nowNs, $this->transactionDueNs);
+				$baseNs = $this->transactionDueNs;
+			}
+			//only consult the queue between the transaction and regular probe deadlines
+			if($nowNs - $this->lastProbeNs < self::INTERVAL_NS && !$this->transactions->hasChanges()){
+				return null;
 			}
 			$this->stagger = false;
 		}
@@ -121,8 +121,9 @@ final class LatencyTracker{
 	}
 
 	public function acknowledge(int $timestamp, int $nowNs) : bool{
-		$scale = self::scale($timestamp);
-		if(($this->scale !== null && $this->scale !== $scale) || $timestamp % $scale !== 0){
+		//the ID ranges are disjoint, so a different scale can't match a pending probe
+		$scale = $this->scale ?? self::scale($timestamp);
+		if($timestamp % $scale !== 0){
 			return false;
 		}
 		$id = intdiv($timestamp, $scale);
@@ -180,15 +181,16 @@ final class LatencyTracker{
 		}
 		//allow for the latest spike even if the smoothed RTT is still low
 		$rtt = max($rtt, $this->lastSampleNs);
-		return min(self::TIMEOUT_NS, max(500_000_000, $rtt + intdiv($rtt, 2) + $this->getJitterAllowanceNs($nowNs)));
+		return min(self::TIMEOUT_NS, max(500_000_000, $rtt + intdiv($rtt, 2) + $this->jitterAllowanceNs));
 	}
 
 	public function getReachWindowNs(int $nowNs) : ?int{
-		if($this->rttNs === null || $this->lastReplyNs === null || !$this->isFresh($nowNs)){
+		if($this->rttNs === null || $this->lastReplyNs === null){
 			return null;
 		}
 		$sinceReply = $nowNs - $this->lastReplyNs;
-		if($sinceReply > self::INTERVAL_NS * 2 + $this->getJitterAllowanceNs($nowNs)){
+		//even with maximum jitter this window expires before the general timeout
+		if($sinceReply > self::INTERVAL_NS * 2 + $this->jitterAllowanceNs){
 			return null;
 		}
 

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace cairn\platform\bedrock;
 
+use cairn\network\TransactionQueue;
 use cairn\player\PlayerSession;
 use cairn\state\Attribute;
 use cairn\state\EffectIds;
@@ -107,22 +108,47 @@ final class TransactionRecorder{
 	}
 
 	public function collect(PlayerSession $session, ClientboundPacket $packet, ?Vector3 $position, int $nowNs) : bool{
-		if($position !== null && ($packet instanceof MoveActorAbsolutePacket || $packet instanceof MovePlayerPacket ||
-			$packet instanceof AddPlayerPacket || $packet instanceof AddActorPacket)){
-			$id = $packet->actorRuntimeId;
-			if($id !== $session->actorId){
-				if($packet instanceof AddActorPacket){
-					$session->getTransactions()->registerActor($packet->actorUniqueId, $id);
-				}elseif($packet instanceof AddPlayerPacket){
-					$session->getTransactions()->registerActor(($this->playerUniqueId)($packet), $id);
+		if($position !== null){
+			if($packet instanceof MoveActorAbsolutePacket || $packet instanceof MovePlayerPacket){
+				return $this->recordPosition($session, $packet->actorRuntimeId, $position, $nowNs);
+			}
+			if($packet instanceof AddPlayerPacket || $packet instanceof AddActorPacket){
+				$id = $packet->actorRuntimeId;
+				if($id === $session->actorId){
+					return $this->recordPosition($session, $id, $position, $nowNs);
 				}
+				$session->getTransactions()->registerActor(
+					$packet instanceof AddActorPacket ? $packet->actorUniqueId : ($this->playerUniqueId)($packet),
+					$id
+				);
 				return $session->recordActor($id, $position);
 			}
-			$this->recordPosition($session, $id, $position, $nowNs);
-		}else{
-			$this->record($session, $packet, $nowNs);
 		}
-		return $session->getTransactions()->hasChanges();
+		$queue = $session->getTransactions();
+		if($packet instanceof MoveActorDeltaPacket){
+			$x = $packet->xPos;
+			$y = $packet->yPos;
+			$z = $packet->zPos;
+			if($x === null && $y === null && $z === null){
+				return $queue->hasChanges();
+			}
+			$id = $packet->actorRuntimeId;
+			if($x === null || $y === null || $z === null){
+				$base = $queue->getSentActor($id);
+				if($base === null){
+					return $queue->hasChanges();
+				}
+				$x ??= $base->x;
+				$y ??= $base->y;
+				$z ??= $base->z;
+			}
+			$this->recordPosition($session, $id, new Vector3($x, $y, $z), $nowNs);
+		}elseif($packet instanceof RemoveActorPacket){
+			$queue->removeActor($packet->actorUniqueId, $this->sameActorIds);
+		}else{
+			$this->record($session, $queue, $packet, $nowNs);
+		}
+		return $queue->hasChanges();
 	}
 
 	public function recordPosition(PlayerSession $session, int $id, Vector3 $position, int $nowNs) : bool{
@@ -149,8 +175,7 @@ final class TransactionRecorder{
 		}
 	}
 
-	private function record(PlayerSession $session, ClientboundPacket $packet, int $nowNs) : void{
-		$queue = $session->getTransactions();
+	private function record(PlayerSession $session, TransactionQueue $queue, ClientboundPacket $packet, int $nowNs) : void{
 		if($packet instanceof SetActorDataPacket){
 			if($packet->actorRuntimeId === $session->actorId){
 				$session->getReach()?->reset();
@@ -217,19 +242,6 @@ final class TransactionRecorder{
 			$session->getVelocityChecks()?->discard();
 			$session->getMovementChecks()?->synchronize($nowNs);
 			$queue->changes()->gameMode = PacketValues::number($packet->getGameMode());
-		}elseif($packet instanceof MoveActorDeltaPacket){
-			if($packet->xPos === null && $packet->yPos === null && $packet->zPos === null){
-				return;
-			}
-			$base = $queue->getSentActor($packet->actorRuntimeId);
-			$x = $packet->xPos ?? $base?->x;
-			$y = $packet->yPos ?? $base?->y;
-			$z = $packet->zPos ?? $base?->z;
-			if($x !== null && $y !== null && $z !== null){
-				$this->recordPosition($session, $packet->actorRuntimeId, new Vector3($x, $y, $z), $nowNs);
-			}
-		}elseif($packet instanceof RemoveActorPacket){
-			$queue->removeActor($packet->actorUniqueId, $this->sameActorIds);
 		}elseif($packet instanceof UpdateBlockPacket){
 			$this->recordBlock($session, $packet->blockPosition, $packet->dataLayerId, $packet->blockRuntimeId);
 		}elseif($packet instanceof UpdateSubChunkBlocksPacket){
