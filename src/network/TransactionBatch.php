@@ -83,13 +83,6 @@ final class TransactionBatch{
 		}
 	}
 
-	public function shareFirstActorPositions(self $previous) : void{
-		//moving actors often start this batch exactly where the last one ended
-		if($this->first === $previous->actors){
-			$this->first = $previous->actors;
-		}
-	}
-
 	public function isActorHistoryValid(int $id) : bool{
 		return !$this->clearActors && !isset($this->invalid[$id]) && $this->correction === null && $this->gameMode === null;
 	}
