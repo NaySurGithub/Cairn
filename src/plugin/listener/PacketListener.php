@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace cairn\plugin\listener;
 
+use cairn\platform\altay\AltayInput;
 use cairn\platform\altay\AltayPlayer;
-use cairn\platform\bedrock\InputPacket;
 use cairn\player\InputProcessor;
 use cairn\player\SessionManager;
 use cairn\player\ViolationHandler;
@@ -91,8 +91,9 @@ final class PacketListener implements Listener{
 			$latency->discardProbe($id);
 		}
 		$fall = $session->getFallObservation();
-		$readFlags = ($fall !== null && !$fall->isExempt($nowNs)) || $session->getVelocityChecks()?->isTracking();
-		$input = InputPacket::read($packet, readMovementFlags: $readFlags);
+		$velocity = $session->getActiveVelocityChecks() !== null;
+		$observeFall = $fall !== null && !$fall->isExempt($nowNs);
+		$input = AltayInput::read($packet, $velocity, $observeFall);
 		if($this->processor->input(new AltayPlayer($player), $session, $input, $this->sessions->getConfig(), $nowNs)){
 			$event->cancel();
 		}
