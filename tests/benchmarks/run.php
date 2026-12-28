@@ -23,11 +23,12 @@ use pocketmine\network\mcpe\protocol\NetworkStackLatencyPacket;
 use pocketmine\network\mcpe\protocol\SetActorMotionPacket;
 
 require __DIR__ . "/TickCpu.php";
+require __DIR__ . "/TickBreakdown.php";
 require dirname(__DIR__, 2) . "/vendor/autoload.php";
 
 const TICK_BUDGET_MS = 2.5;
 
-function timeHandlers(Cairn $plugin, int &$elapsedNs) : void{
+function timeHandlers(Cairn $plugin, int &$elapsedNs, ?TickBreakdown $parts) : void{
 	$manager = $plugin->getServer()->getPluginManager();
 	$lists = HandlerListManager::global();
 	foreach([DataPacketDecodeEvent::class, DataPacketReceiveEvent::class, PlayerMoveEvent::class, DataPacketSendEvent::class, EntityMotionEvent::class] as $class){
@@ -37,16 +38,26 @@ function timeHandlers(Cairn $plugin, int &$elapsedNs) : void{
 			}
 			$handler = $listener->getHandler();
 			$lists->getListFor($class)->unregister($listener);
-			$manager->registerEvent($class, static function(Event $event) use ($handler, &$elapsedNs) : void{
+			$manager->registerEvent($class, static function(Event $event) use ($handler, &$elapsedNs, $parts) : void{
 				$start = hrtime(true);
 				$handler($event);
-				$elapsedNs += hrtime(true) - $start;
+				$duration = hrtime(true) - $start;
+				$elapsedNs += $duration;
+				if($parts !== null){
+					$parts->record(match(true){
+						$event instanceof DataPacketSendEvent => "Outbound packets",
+						$event instanceof PlayerMoveEvent => "Position history",
+						$event instanceof EntityMotionEvent => "Motion events",
+						$event instanceof DataPacketReceiveEvent => $event->getPacket() instanceof NetworkStackLatencyPacket ? "ACK replies" : "Player inputs",
+						default => "Packet decode events"
+					}, $duration);
+				}
 			}, $listener->getPriority(), $plugin, $listener->isHandlingCancelled());
 		}
 	}
 }
 
-function benchmark(int $count, bool $realtime, bool $movement, bool $profile, ?TickCpu $cpu) : void{
+function benchmark(int $count, bool $realtime, bool $movement, bool $profile, ?TickCpu $cpu, ?TickBreakdown $parts) : void{
 	$world = $movement ? new SimulatedWorld() : null;
 	$settings = Environment::settings();
 	if(!$realtime){
@@ -60,7 +71,7 @@ function benchmark(int $count, bool $realtime, bool $movement, bool $profile, ?T
 	$handlerNs = 0;
 	$handlerSamples = [];
 	if($profile){
-		timeHandlers($plugin, $handlerNs);
+		timeHandlers($plugin, $handlerNs, $parts);
 	}
 	$clients = [];
 	$motion = new Vector3(0.2, 0.4, 0);
@@ -95,6 +106,7 @@ function benchmark(int $count, bool $realtime, bool $movement, bool $profile, ?T
 		$plugin->getScheduler()->mainThreadHeartbeat($tick);
 		if($profile){
 			$handlerNs = hrtime(true) - $start;
+			$parts?->record("Scheduler", $handlerNs);
 		}
 		foreach($replies[$tick] ?? [] as [$target, $id]){
 			$decode = new DataPacketDecodeEvent($target, NetworkStackLatencyPacket::NETWORK_ID, "");
@@ -128,6 +140,7 @@ function benchmark(int $count, bool $realtime, bool $movement, bool $profile, ?T
 			}
 		}
 		$elapsedNs = hrtime(true) - $start;
+		$parts?->finish($tick >= $warmup);
 		if($tick >= $warmup){
 			$cpu?->stop();
 			$samples[] = $elapsedNs / 1_000_000;
@@ -145,6 +158,7 @@ function benchmark(int $count, bool $realtime, bool $movement, bool $profile, ?T
 		throw new RuntimeException("Too few ACKs for the simulated transaction load");
 	}
 	$cpu?->report();
+	$parts?->report();
 	sort($samples, SORT_NUMERIC);
 	$p99 = $samples[(int) ceil($duration * 0.99) - 1];
 	printf("%3d players   mean %.3f ms   p99 %.3f ms   %.2f%% of 50 ms at p99   %d ACKs\n",
@@ -161,7 +175,8 @@ function benchmark(int $count, bool $realtime, bool $movement, bool $profile, ?T
 }
 
 $realtime = in_array("--realtime", $argv, true);
-$profile = in_array("--handlers", $argv, true);
+$breakdown = in_array("--breakdown", $argv, true);
+$profile = $breakdown || in_array("--handlers", $argv, true);
 $movement = in_array("--world", $argv, true);
 $jitStatus = function_exists("opcache_get_status") ? (opcache_get_status(false)["jit"] ?? null) : null;
 $jit = is_array($jitStatus) && ($jitStatus["on"] ?? false) === true;
@@ -170,5 +185,5 @@ echo $movement ? "Walking and turning in a simulated world.\n" : "Event dispatch
 echo $realtime ? "20 TPS, 200 samples after warmup.\n" : "Accelerated, 1000 samples after warmup.\n";
 $counts = in_array("--100", $argv, true) ? [100] : [50, 100, 200];
 foreach($counts as $count){
-	benchmark($count, $realtime, $movement, $profile, in_array("--cpu", $argv, true) ? new TickCpu() : null);
+	benchmark($count, $realtime, $movement, $profile, in_array("--cpu", $argv, true) ? new TickCpu() : null, $breakdown ? new TickBreakdown() : null);
 }

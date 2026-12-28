@@ -459,6 +459,11 @@ Both fixtures accept `--cpu` to report process CPU time per tick, including the
 fixture. This excludes time waiting for the OS to schedule the process. Use
 wall time to assess the tick budget.
 
+Add `--breakdown` to either fixture to rank handler groups by time spent per
+tick. Each sample sums all calls in that tick, including zero for an idle
+group. Percentages use only the measured handlers and scheduler. The timer
+includes any pauses by the operating system. Percentiles do not add up.
+
 Use `--handlers` to time Cairn's handlers and scheduler within each tick.
 This adds timer overhead. The budget line always uses the entire event loop,
 including event construction and dispatch. Compare unprofiled runs for regressions.

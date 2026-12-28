@@ -499,26 +499,30 @@ function liquidWalk(RelayListener $listener, BackendServer $backend) : void{
 final class TimedListener implements Listener{
 	public int $elapsedNs = 0;
 
-	public function __construct(private RelayListener $listener){}
+	public function __construct(private RelayListener $listener, private ?TickBreakdown $parts){}
 
 	public function onClient(ClientPacketEvent $event) : void{
 		$start = hrtime(true);
 		$this->listener->onClient($event);
-		$this->elapsedNs += hrtime(true) - $start;
+		$duration = hrtime(true) - $start;
+		$this->elapsedNs += $duration;
+		$this->parts?->record($event->getPacketId() === NetworkStackLatencyPacket::NETWORK_ID ? "ACK replies" : "Player inputs", $duration);
 	}
 
 	public function onBackend(BackendPacketEvent $event) : void{
 		$start = hrtime(true);
 		$this->listener->onBackend($event);
-		$this->elapsedNs += hrtime(true) - $start;
+		$duration = hrtime(true) - $start;
+		$this->elapsedNs += $duration;
+		$this->parts?->record("Backend packets", $duration);
 	}
 }
 
-function benchmark(RelayListener $listener, BackendServer $backend, bool $profile, ?TickCpu $cpu) : void{
+function benchmark(RelayListener $listener, BackendServer $backend, bool $profile, ?TickCpu $cpu, ?TickBreakdown $parts) : void{
 	$timer = null;
 	$handlerSamples = [];
 	if($profile){
-		$timer = new TimedListener($listener);
+		$timer = new TimedListener($listener, $parts);
 		HandlerList::unregister($listener);
 		HandlerList::register($timer);
 	}
@@ -540,6 +544,7 @@ function benchmark(RelayListener $listener, BackendServer $backend, bool $profil
 		$listener->tick($start);
 		if($timer !== null){
 			$timer->elapsedNs = hrtime(true) - $start;
+			$parts?->record("Scheduler", $timer->elapsedNs);
 		}
 		foreach($replies[$tick] ?? [] as [$player, $id]){
 			$acks += (int) upstream($player, NetworkStackLatencyPacket::response($id * 1000));
@@ -561,6 +566,7 @@ function benchmark(RelayListener $listener, BackendServer $backend, bool $profil
 			}
 		}
 		$elapsed = hrtime(true) - $start;
+		$parts?->finish($tick >= 60);
 		if($tick >= 60){
 			$cpu?->stop();
 			$samples[] = $elapsed / 1_000_000;
@@ -574,6 +580,7 @@ function benchmark(RelayListener $listener, BackendServer $backend, bool $profil
 		}
 	}
 	$cpu?->report();
+	$parts?->report();
 	sort($samples);
 	ensure($acks > 6_000, "Too few ACKs");
 	printf("AquaRelay fixture | 100 players | 20 TPS | 40-tick RTT | %d ACKs | mean %.3f ms | p99 %.3f ms\n", $acks, array_sum($samples) / count($samples), $samples[197]);
@@ -614,7 +621,9 @@ $listener = (new ReflectionProperty($plugin, "listener"))->getValue($plugin);
 $backend = BackendServer::create("fixture", "127.0.0.1", 19133, 0);
 if(in_array("--benchmark", $argv, true)){
 	require __DIR__ . "/../benchmarks/TickCpu.php";
-	benchmark($listener, $backend, in_array("--handlers", $argv, true), in_array("--cpu", $argv, true) ? new TickCpu() : null);
+	require __DIR__ . "/../benchmarks/TickBreakdown.php";
+	$breakdown = in_array("--breakdown", $argv, true);
+	benchmark($listener, $backend, $breakdown || in_array("--handlers", $argv, true), in_array("--cpu", $argv, true) ? new TickCpu() : null, $breakdown ? new TickBreakdown() : null);
 }else{
 	verifyPacketReader();
 	integration($listener, $backend);
