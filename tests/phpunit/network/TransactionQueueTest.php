@@ -122,6 +122,31 @@ final class TransactionQueueTest extends TestCase{
 		self::assertSame(0, $queue->changes()->gameMode);
 	}
 
+	public function testConsecutiveBatchesKeepExactActorSamples() : void{
+		$queue = $this->latency->getTransactions();
+		$start = new Vector3(1, 64, 0);
+		$end = new Vector3(2, 64, 0);
+		$queue->recordActor(1000, $start);
+		$queue->recordActor(2000, $start);
+		$queue->seal(0);
+
+		$queue->recordActor(1000, $end);
+		$queue->recordActor(2000, $end);
+		$current = $queue->changes();
+		$queue->seal(100_000_000);
+		$queue->acknowledge(0, 100_000_001);
+		$queue->expire(1_100_000_002);
+		self::assertSame([$start], $current->getPreviousPositions(1000));
+		self::assertSame([$start], $current->getPreviousPositions(2000));
+
+		$queue->recordActor(1000, clone $end);
+		$queue->recordActor(2000, $start);
+		$partial = $queue->changes();
+		$queue->seal(1_100_000_003);
+		self::assertSame([], $partial->getPreviousPositions(1000));
+		self::assertSame([$end], $partial->getPreviousPositions(2000));
+	}
+
 	public function testHistoryExpiresFromReplyTimeForAllCoveredBatches() : void{
 		$queue = $this->latency->getTransactions();
 		$queue->changes()->setBlock(1, 64, 0, 0, 1);

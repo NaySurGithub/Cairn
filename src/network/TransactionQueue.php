@@ -21,6 +21,8 @@ final class TransactionQueue{
 	/** @var array<int, TransactionBatch> */
 	private array $recent = [];
 	private ?TransactionBatch $staged = null;
+	private bool $stagedExposed = false;
+	private ?int $lastUnexposedBatch = null;
 	/** @var array<int, TransactionBatch> server send time of the following probe => changes */
 	private array $pending = [];
 	/** @var array<int, TransactionBatch> pending and recent terrain changes, indexed by send time */
@@ -48,6 +50,7 @@ final class TransactionQueue{
 	}
 
 	public function changes() : TransactionBatch{
+		$this->stagedExposed = true;
 		return $this->staged ??= new TransactionBatch();
 	}
 
@@ -316,6 +319,15 @@ final class TransactionQueue{
 			if($this->pendingBounds !== null && !$this->staged->includeActor($this->boundsActor, $this->pendingBounds)){
 				$this->pendingBounds = null;
 			}
+			//batches returned by changes() may contain caller-owned array references
+			if($this->lastUnexposedBatch !== null){
+				$previous = $this->pending[$this->lastUnexposedBatch] ?? $this->recent[$this->lastUnexposedBatch] ?? null;
+				if($previous !== null){
+					$this->staged->shareFirstActorPositions($previous);
+				}
+			}
+			$this->lastUnexposedBatch = $this->stagedExposed ? null : $sentNs;
+			$this->stagedExposed = false;
 			$this->pending[$sentNs] = $this->staged;
 			if($this->staged->affectsTerrain()){
 				$this->terrain[$sentNs] = $this->staged;
@@ -361,6 +373,7 @@ final class TransactionQueue{
 	}
 
 	public function reset(bool $full) : void{
+		$this->lastUnexposedBatch = null;
 		$this->sentActors = $this->recent = $this->actorIds = $this->terrain = $this->earlierBounds = [];
 		$this->pendingBounds = null;
 		$this->fallStateNs = $this->playerStateNs = null;
@@ -368,6 +381,7 @@ final class TransactionQueue{
 		if($full){
 			$this->pending = [];
 			$this->staged = null;
+			$this->stagedExposed = false;
 			$this->confirmed->clear();
 		}else{
 			$this->confirmed->clearSpatialChanges();
@@ -375,6 +389,7 @@ final class TransactionQueue{
 				$this->staged->clearSpatialChanges();
 			}else{
 				$this->staged = null;
+				$this->stagedExposed = false;
 			}
 			foreach($this->pending as $time => $batch){
 				if($batch->hasPersistentChanges()){
