@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace cairn\platform\aquarelay;
 
-use cairn\movement\MovementTerrain;
-use cairn\state\BlockState;
+use cairn\core\movement\MovementTerrain;
+use cairn\core\state\BlockState;
 use InvalidArgumentException;
 use function is_array;
 use function is_bool;

@@ -5,10 +5,10 @@ declare(strict_types=1);
 namespace cairn\tests\check\movement;
 
 use cairn\check\movement\PhaseCheck;
-use cairn\network\LatencyTracker;
-use cairn\state\Position;
-use cairn\state\Size;
-use cairn\state\WorldView;
+use cairn\core\network\LatencyTracker;
+use cairn\core\state\Position;
+use cairn\core\state\Size;
+use cairn\core\state\WorldView;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use pocketmine\math\AxisAlignedBB;

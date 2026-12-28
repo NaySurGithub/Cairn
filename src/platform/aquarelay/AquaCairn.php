@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace cairn\platform\aquarelay;
 
 use aquarelay\plugin\Plugin;
-use cairn\plugin\CairnConfig;
-use cairn\utils\Profiler;
+use cairn\core\CairnConfig;
+use cairn\core\Profiler;
 use InvalidArgumentException;
 use RuntimeException;
 use Symfony\Component\Yaml\Yaml;

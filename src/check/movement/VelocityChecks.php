@@ -4,17 +4,17 @@ declare(strict_types=1);
 
 namespace cairn\check\movement;
 
-use cairn\movement\MovementTerrain;
-use cairn\movement\velocity\VelocityFrame;
-use cairn\movement\velocity\VelocityMeasurement;
-use cairn\network\LatencyTracker;
-use cairn\network\TransactionQueue;
-use cairn\state\Attribute;
-use cairn\state\EffectIds;
-use cairn\state\Input;
-use cairn\state\PlayerView;
-use cairn\state\Position;
-use cairn\state\Size;
+use cairn\core\movement\MovementTerrain;
+use cairn\core\movement\VelocityFrame;
+use cairn\core\movement\VelocityMeasurement;
+use cairn\core\network\LatencyTracker;
+use cairn\core\network\TransactionQueue;
+use cairn\core\state\Attribute;
+use cairn\core\state\EffectIds;
+use cairn\core\state\Input;
+use cairn\core\state\PlayerView;
+use cairn\core\state\Position;
+use cairn\core\state\Size;
 use pocketmine\math\Vector3;
 use function abs;
 use function array_key_first;

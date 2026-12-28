@@ -3,7 +3,7 @@
 declare(strict_types=1);
 
 use cairn\check\movement\MovementChecks;
-use cairn\network\LatencyTracker;
+use cairn\core\network\LatencyTracker;
 use cairn\platform\altay\AltayPlayer;
 use cairn\tests\fixture\SimulatedConnection;
 use cairn\tests\fixture\SimulatedPlayer;

@@ -4,9 +4,9 @@ declare(strict_types=1);
 
 namespace cairn\check\combat;
 
-use cairn\combat\ClickBlock;
-use cairn\combat\ClickRhythm;
-use cairn\state\InputMode;
+use cairn\core\combat\ClickBlock;
+use cairn\core\combat\ClickRhythm;
+use cairn\core\state\Input;
 use function abs;
 use function count;
 use function exp;
@@ -82,7 +82,7 @@ final class AutoClickerCheck{
 	}
 
 	public function recordAttack(int $target, int $nowNs) : bool{
-		if(($this->mode !== InputMode::MOUSE_KEYBOARD && $this->mode !== InputMode::TOUCHSCREEN && $this->mode !== InputMode::GAME_PAD) ||
+		if(($this->mode !== Input::MODE_MOUSE_KEYBOARD && $this->mode !== Input::MODE_TOUCHSCREEN && $this->mode !== Input::MODE_GAME_PAD) ||
 			$nowNs - $this->inputNs > 150_000_000 || $nowNs < $this->inputNs){
 			$this->reset();
 			return false;

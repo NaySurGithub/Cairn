@@ -4,10 +4,10 @@ declare(strict_types=1);
 
 namespace cairn\platform\bedrock;
 
-use cairn\network\TransactionQueue;
-use cairn\player\PlayerSession;
-use cairn\state\Attribute;
-use cairn\state\EffectIds;
+use cairn\core\network\TransactionQueue;
+use cairn\core\PlayerSession;
+use cairn\core\state\Attribute;
+use cairn\core\state\EffectIds;
 use pocketmine\math\Vector3;
 use pocketmine\network\mcpe\protocol\AddActorPacket;
 use pocketmine\network\mcpe\protocol\AddPlayerPacket;

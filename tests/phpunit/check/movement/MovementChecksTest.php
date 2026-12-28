@@ -8,7 +8,7 @@ use cairn\check\movement\AirJumpCheck;
 use cairn\check\movement\FlyCheck;
 use cairn\check\movement\MovementChecks;
 use cairn\check\movement\SpeedCheck;
-use cairn\network\LatencyTracker;
+use cairn\core\network\LatencyTracker;
 use cairn\platform\altay\AltayPlayer;
 use cairn\tests\fixture\Environment;
 use cairn\tests\fixture\SimulatedConnection;

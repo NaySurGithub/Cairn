@@ -4,10 +4,10 @@ declare(strict_types=1);
 
 namespace cairn\check\movement;
 
-use cairn\network\LatencyTracker;
-use cairn\network\TransactionQueue;
-use cairn\state\Position;
-use cairn\state\Size;
+use cairn\core\network\LatencyTracker;
+use cairn\core\network\TransactionQueue;
+use cairn\core\state\Position;
+use cairn\core\state\Size;
 use pocketmine\math\AxisAlignedBB;
 use function abs;
 use function floor;

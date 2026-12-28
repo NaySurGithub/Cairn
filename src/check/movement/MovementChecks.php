@@ -4,17 +4,17 @@ declare(strict_types=1);
 
 namespace cairn\check\movement;
 
-use cairn\movement\MovementSetback;
-use cairn\movement\MovementTerrain;
-use cairn\network\AcknowledgedState;
-use cairn\network\LatencyTracker;
-use cairn\state\Attribute;
-use cairn\state\CorrectablePlayer;
-use cairn\state\EffectIds;
-use cairn\state\GameMode;
-use cairn\state\PlayerView;
-use cairn\state\Position;
-use cairn\state\Size;
+use cairn\core\movement\MovementSetback;
+use cairn\core\movement\MovementTerrain;
+use cairn\core\network\AcknowledgedState;
+use cairn\core\network\LatencyTracker;
+use cairn\core\state\Attribute;
+use cairn\core\state\CorrectablePlayer;
+use cairn\core\state\EffectIds;
+use cairn\core\state\GameMode;
+use cairn\core\state\PlayerView;
+use cairn\core\state\Position;
+use cairn\core\state\Size;
 use pocketmine\math\Vector3;
 use function abs;
 use function ceil;

@@ -4,9 +4,9 @@ declare(strict_types=1);
 
 namespace cairn\platform\aquarelay;
 
-use cairn\network\TransactionQueue;
+use cairn\core\network\TransactionQueue;
+use cairn\core\state\BlockSection;
 use cairn\platform\bedrock\SectionDecoder;
-use cairn\state\BlockSection;
 use pmmp\encoding\ByteBufferReader;
 use pmmp\encoding\DataDecodeException;
 use pocketmine\math\Vector3;

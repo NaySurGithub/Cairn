@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace cairn\check\movement;
 
-use cairn\movement\fall\FallMovement;
-use cairn\movement\fall\FallTerrain;
+use cairn\core\movement\FallMovement;
+use cairn\core\movement\FallTerrain;
 use function max;
 use function sprintf;
 

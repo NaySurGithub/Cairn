@@ -4,13 +4,13 @@ declare(strict_types=1);
 
 namespace cairn\check\combat;
 
-use cairn\combat\AttackFrame;
-use cairn\network\LatencyTracker;
-use cairn\network\TransactionQueue;
-use cairn\state\Actor;
-use cairn\state\GameMode;
-use cairn\state\InputMode;
-use cairn\state\PlayerView;
+use cairn\core\combat\AttackFrame;
+use cairn\core\network\LatencyTracker;
+use cairn\core\network\TransactionQueue;
+use cairn\core\state\Actor;
+use cairn\core\state\GameMode;
+use cairn\core\state\Input;
+use cairn\core\state\PlayerView;
 use pocketmine\math\AxisAlignedBB;
 use pocketmine\math\Vector3;
 use function abs;
@@ -238,9 +238,9 @@ final class ReachCheck{
 
 	public function getMeasurement() : string{
 		$input = match($this->input?->mode){
-			InputMode::MOUSE_KEYBOARD => "mouse",
-			InputMode::GAME_PAD => "pad",
-			InputMode::TOUCHSCREEN => $this->input->usesCrosshair() ? "touch aim" : "touch",
+			Input::MODE_MOUSE_KEYBOARD => "mouse",
+			Input::MODE_GAME_PAD => "pad",
+			Input::MODE_TOUCHSCREEN => $this->input->usesCrosshair() ? "touch aim" : "touch",
 			default => "unknown"
 		};
 		return $this->distance === null ? "unknown" : sprintf("%.6f / %.1f | %s | %.0f ms RTT | %.0f ms history",

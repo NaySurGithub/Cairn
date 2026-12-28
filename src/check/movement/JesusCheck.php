@@ -4,10 +4,10 @@ declare(strict_types=1);
 
 namespace cairn\check\movement;
 
-use cairn\network\LatencyTracker;
-use cairn\state\EffectIds;
-use cairn\state\PlayerView;
-use cairn\state\Position;
+use cairn\core\network\LatencyTracker;
+use cairn\core\state\EffectIds;
+use cairn\core\state\PlayerView;
+use cairn\core\state\Position;
 use function abs;
 use function floor;
 use function max;

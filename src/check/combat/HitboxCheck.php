@@ -4,15 +4,14 @@ declare(strict_types=1);
 
 namespace cairn\check\combat;
 
-use cairn\combat\AttackFrame;
-use cairn\combat\TargetBox;
-use cairn\network\LatencyTracker;
-use cairn\state\Actor;
-use cairn\state\GameMode;
-use cairn\state\InputMode;
-use cairn\state\InteractionMode;
-use cairn\state\PlayerView;
-use cairn\utils\ViewRay;
+use cairn\core\combat\AttackFrame;
+use cairn\core\combat\TargetBox;
+use cairn\core\combat\ViewRay;
+use cairn\core\network\LatencyTracker;
+use cairn\core\state\Actor;
+use cairn\core\state\GameMode;
+use cairn\core\state\Input;
+use cairn\core\state\PlayerView;
 use pocketmine\math\AxisAlignedBB;
 use function deg2rad;
 use function max;
@@ -107,9 +106,9 @@ final class HitboxCheck{
 			return false;
 		}
 		$margin = match($frame->mode){
-			InputMode::MOUSE_KEYBOARD => 0.10,
-			InputMode::GAME_PAD => 0.12,
-			InputMode::TOUCHSCREEN => $frame->interaction === InteractionMode::CROSSHAIR ? 0.12 : 0.18,
+			Input::MODE_MOUSE_KEYBOARD => 0.10,
+			Input::MODE_GAME_PAD => 0.12,
+			Input::MODE_TOUCHSCREEN => $frame->interaction === Input::INTERACTION_CROSSHAIR ? 0.12 : 0.18,
 			default => null
 		};
 		$eyes = $player->getEyePos();

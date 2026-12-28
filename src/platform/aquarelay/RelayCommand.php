@@ -9,7 +9,7 @@ use aquarelay\command\builder\CommandParam;
 use aquarelay\command\Command;
 use aquarelay\command\sender\CommandSender;
 use aquarelay\player\Player;
-use cairn\utils\Profiler;
+use cairn\core\Profiler;
 use function array_shift;
 use function hrtime;
 use function implode;

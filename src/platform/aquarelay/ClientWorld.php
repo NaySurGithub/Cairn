@@ -4,12 +4,12 @@ declare(strict_types=1);
 
 namespace cairn\platform\aquarelay;
 
-use cairn\network\AcknowledgedState;
-use cairn\network\TransactionQueue;
-use cairn\state\BlockSection;
-use cairn\state\BlockState;
-use cairn\state\Position;
-use cairn\state\WorldView;
+use cairn\core\network\AcknowledgedState;
+use cairn\core\network\TransactionQueue;
+use cairn\core\state\BlockSection;
+use cairn\core\state\BlockState;
+use cairn\core\state\Position;
+use cairn\core\state\WorldView;
 use pocketmine\math\AxisAlignedBB;
 use function abs;
 use function count;

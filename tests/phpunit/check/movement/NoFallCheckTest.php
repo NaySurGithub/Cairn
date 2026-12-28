@@ -5,9 +5,9 @@ declare(strict_types=1);
 namespace cairn\tests\check\movement;
 
 use cairn\check\movement\NoFallCheck;
-use cairn\movement\fall\FallDamage;
-use cairn\movement\fall\FallMovement;
-use cairn\movement\fall\FallTerrain;
+use cairn\core\movement\FallDamage;
+use cairn\core\movement\FallMovement;
+use cairn\core\movement\FallTerrain;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use const INF;

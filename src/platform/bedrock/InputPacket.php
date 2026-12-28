@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace cairn\platform\bedrock;
 
-use cairn\state\Input;
+use cairn\core\state\Input;
 use pocketmine\network\mcpe\protocol\PlayerAuthInputPacket;
 use pocketmine\network\mcpe\protocol\types\PlayerAuthInputFlags;
 

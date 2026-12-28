@@ -4,9 +4,9 @@ declare(strict_types=1);
 
 namespace cairn\check\movement;
 
-use cairn\movement\fall\FallDamage;
-use cairn\movement\fall\FallMovement;
-use cairn\movement\fall\FallTerrain;
+use cairn\core\movement\FallDamage;
+use cairn\core\movement\FallMovement;
+use cairn\core\movement\FallTerrain;
 use function abs;
 use function is_finite;
 use function max;

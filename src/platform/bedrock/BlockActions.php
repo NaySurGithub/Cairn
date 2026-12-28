@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace cairn\platform\bedrock;
 
-use cairn\check\world\NukerCheck;
+use cairn\check\NukerCheck;
 use pocketmine\network\mcpe\protocol\PlayerAuthInputPacket;
 use pocketmine\network\mcpe\protocol\types\BlockPosition;
 use pocketmine\network\mcpe\protocol\types\inventory\UseItemTransactionData;

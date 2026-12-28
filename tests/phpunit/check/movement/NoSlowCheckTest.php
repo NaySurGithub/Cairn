@@ -6,13 +6,13 @@ namespace cairn\tests\check\movement;
 
 use cairn\check\movement\MovementChecks;
 use cairn\check\movement\NoSlowCheck;
-use cairn\movement\MovementTerrain;
-use cairn\network\LatencyTracker;
-use cairn\state\BlockState;
-use cairn\state\PlayerView;
-use cairn\state\Position;
-use cairn\state\Size;
-use cairn\state\WorldView;
+use cairn\core\movement\MovementTerrain;
+use cairn\core\network\LatencyTracker;
+use cairn\core\state\BlockState;
+use cairn\core\state\PlayerView;
+use cairn\core\state\Position;
+use cairn\core\state\Size;
+use cairn\core\state\WorldView;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 

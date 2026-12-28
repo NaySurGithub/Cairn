@@ -4,10 +4,10 @@ declare(strict_types=1);
 
 namespace cairn\platform\altay;
 
-use cairn\movement\MovementTerrain;
-use cairn\state\BlockState;
-use cairn\state\Position;
-use cairn\state\WorldView;
+use cairn\core\movement\MovementTerrain;
+use cairn\core\state\BlockState;
+use cairn\core\state\Position;
+use cairn\core\state\WorldView;
 use pocketmine\block\Air;
 use pocketmine\block\BaseFire;
 use pocketmine\block\Bed;

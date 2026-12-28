@@ -4,9 +4,9 @@ declare(strict_types=1);
 
 namespace cairn\tests\platform\altay;
 
-use cairn\movement\MovementTerrain;
+use cairn\core\movement\MovementTerrain;
+use cairn\core\state\BlockState;
 use cairn\platform\altay\AltayWorld;
-use cairn\state\BlockState;
 use cairn\tests\fixture\SimulatedWorld;
 use PHPUnit\Framework\TestCase;
 use pocketmine\block\Air;

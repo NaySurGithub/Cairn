@@ -9,6 +9,7 @@ if($target !== "altay" && $target !== "aquarelay"){
 	exit(1);
 }
 $relay = $target === "aquarelay";
+$excludedAdapter = $relay ? "platform/altay/" : "platform/aquarelay/";
 $output = $argv[2] ?? $root . "/build/Cairn-" . $target . ".phar";
 if(!is_dir(dirname($output))){
 	mkdir(dirname($output), 0755, true);
@@ -26,13 +27,7 @@ try{
 			continue;
 		}
 		$relative = substr($file->getPathname(), strlen($root . "/src/"));
-		if($relay){
-			if(str_starts_with($relative, "platform/altay/") || str_starts_with($relative, "plugin/listener/") ||
-				in_array($relative, ["Cairn.php", "network/TransactionTask.php", "player/SessionManager.php", "player/ViolationHandler.php",
-					"plugin/CairnCommand.php", "plugin/Chat.php"], true)){
-				continue;
-			}
-		}elseif(str_starts_with($relative, "platform/aquarelay/")){
+		if(($relay && $relative === "Cairn.php") || str_starts_with($relative, $excludedAdapter)){
 			continue;
 		}
 		$phar->addFile($file->getPathname(), ($relay ? "src/cairn/" : "src/") . $relative);

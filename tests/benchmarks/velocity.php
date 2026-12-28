@@ -3,7 +3,7 @@
 declare(strict_types=1);
 
 use cairn\check\movement\VelocityChecks;
-use cairn\network\LatencyTracker;
+use cairn\core\network\LatencyTracker;
 use cairn\platform\altay\AltayPlayer;
 use cairn\platform\bedrock\InputPacket;
 use cairn\tests\fixture\SimulatedConnection;

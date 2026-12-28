@@ -6,10 +6,10 @@ namespace cairn\tests\check\movement;
 
 use cairn\check\movement\JesusCheck;
 use cairn\check\movement\MovementChecks;
-use cairn\network\LatencyTracker;
+use cairn\core\CairnConfig;
+use cairn\core\network\LatencyTracker;
+use cairn\core\state\EffectIds;
 use cairn\platform\altay\AltayPlayer;
-use cairn\plugin\CairnConfig;
-use cairn\state\EffectIds;
 use cairn\tests\fixture\Environment;
 use cairn\tests\fixture\SimulatedPlayer;
 use PHPUnit\Framework\Attributes\DataProvider;

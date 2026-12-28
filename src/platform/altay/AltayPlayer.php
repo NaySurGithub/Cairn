@@ -4,10 +4,10 @@ declare(strict_types=1);
 
 namespace cairn\platform\altay;
 
-use cairn\state\Actor;
-use cairn\state\CorrectablePlayer;
-use cairn\state\Position;
-use cairn\state\Size;
+use cairn\core\state\Actor;
+use cairn\core\state\CorrectablePlayer;
+use cairn\core\state\Position;
+use cairn\core\state\Size;
 use pocketmine\entity\effect\VanillaEffects;
 use pocketmine\entity\EntitySizeInfo;
 use pocketmine\entity\Living;

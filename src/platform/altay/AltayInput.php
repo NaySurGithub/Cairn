@@ -4,9 +4,7 @@ declare(strict_types=1);
 
 namespace cairn\platform\altay;
 
-use cairn\state\Input;
-use cairn\state\InputMode;
-use cairn\state\InteractionMode;
+use cairn\core\state\Input;
 use pocketmine\network\mcpe\protocol\PlayerAuthInputPacket;
 use pocketmine\network\mcpe\protocol\types\PlayerAuthInputFlags;
 
@@ -16,7 +14,7 @@ final class AltayInput{
 		$mode = $packet->getInputMode();
 		$interaction = $packet->getInteractionMode();
 		//only a direct tap can have a separate interaction ray
-		$ray = $mode === InputMode::TOUCHSCREEN && $interaction !== InteractionMode::CROSSHAIR ? $packet->getInteractRotation() : null;
+		$ray = $mode === Input::MODE_TOUCHSCREEN && $interaction !== Input::INTERACTION_CROSSHAIR ? $packet->getInteractRotation() : null;
 		return new Input(
 			$packet->getTick(), $packet->getPosition(), $packet->getYaw(), $packet->getPitch(),
 			$mode, $interaction, $ray->y ?? 0.0, $ray->x ?? 0.0,

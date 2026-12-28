@@ -3,8 +3,8 @@
 declare(strict_types=1);
 
 use cairn\check\combat\ReachCheck;
-use cairn\combat\AttackFrame;
-use cairn\network\LatencyTracker;
+use cairn\core\combat\AttackFrame;
+use cairn\core\network\LatencyTracker;
 use cairn\platform\altay\AltayPlayer;
 use cairn\platform\bedrock\InputPacket;
 use cairn\tests\fixture\SimulatedConnection;

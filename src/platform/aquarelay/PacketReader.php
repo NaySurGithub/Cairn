@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace cairn\platform\aquarelay;
 
-use cairn\state\Input;
+use cairn\core\state\Input;
 use pmmp\encoding\Byte;
 use pmmp\encoding\ByteBufferReader;
 use pmmp\encoding\DataDecodeException;

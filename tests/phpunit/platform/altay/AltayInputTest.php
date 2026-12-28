@@ -4,18 +4,17 @@ declare(strict_types=1);
 
 namespace cairn\tests\platform\altay;
 
-use cairn\combat\AttackFrame;
+use cairn\core\combat\AttackFrame;
+use cairn\core\state\Input;
 use cairn\platform\altay\AltayInput;
 use cairn\platform\bedrock\InputPacket;
-use cairn\state\InputMode;
-use cairn\state\InteractionMode;
 use cairn\tests\fixture\SimulatedInput;
 use PHPUnit\Framework\TestCase;
 use pocketmine\math\Vector2;
 
 final class AltayInputTest extends TestCase{
 	public function testFallContactIsIndependentOfVelocity() : void{
-		$packet = new SimulatedInput(17, InputMode::TOUCHSCREEN, moveX: 1.0, jump: true,
+		$packet = new SimulatedInput(17, Input::MODE_TOUCHSCREEN, moveX: 1.0, jump: true,
 			interactionRotation: new Vector2(10, 20), verticalCollision: true);
 		self::assertEquals(InputPacket::read($packet), AltayInput::read($packet, true, false));
 		self::assertEquals(InputPacket::read($packet, readMovementFlags: false), AltayInput::read($packet, false, false));
@@ -28,8 +27,8 @@ final class AltayInputTest extends TestCase{
 	}
 
 	public function testHitboxRayMatchesFullDecoder() : void{
-		foreach([InputMode::MOUSE_KEYBOARD, InputMode::GAME_PAD, InputMode::TOUCHSCREEN] as $mode){
-			foreach([InteractionMode::CROSSHAIR, InteractionMode::CLASSIC] as $interaction){
+		foreach([Input::MODE_MOUSE_KEYBOARD, Input::MODE_GAME_PAD, Input::MODE_TOUCHSCREEN] as $mode){
+			foreach([Input::INTERACTION_CROSSHAIR, Input::INTERACTION_CLASSIC] as $interaction){
 				$packet = new SimulatedInput(8, $mode, 5, 6, interactionRotation: new Vector2(10, 20), interaction: $interaction);
 				$full = InputPacket::read($packet);
 				$fast = AltayInput::read($packet, false, false);

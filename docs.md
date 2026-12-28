@@ -501,12 +501,6 @@ php -d opcache.enable_cli=1 -d opcache.jit_buffer_size=128M -d opcache.jit=traci
 
 | Directory | Responsibility |
 | --- | --- |
-| [check](src/check) | Combat, movement and network checks that decide when to flag |
-| [combat](src/combat) | Click timing, rotation tracking and target geometry |
-| [movement](src/movement) | Position history, terrain, setbacks and knockback measurements |
-| [network](src/network) | Latency probes, pending transactions and acknowledged state |
-| [player](src/player) | Sessions, violation levels and enforcement |
-| [platform](src/platform) | Host adapters and Bedrock packet translation |
-| [plugin](src/plugin) | Altay listeners and commands, shared configuration |
-| [state](src/state) | Platform-independent input, actor and terrain contracts |
-| [utils](src/utils) | Shared geometry and profiling tools |
+| [check](src/check) | Combat, movement, input rate and block breaking rules |
+| [core](src/core) | Shared player sessions, input processing, configuration, state and measurements |
+| [platform](src/platform) | Altay and AquaRelay adapters and shared Bedrock packet decoding |

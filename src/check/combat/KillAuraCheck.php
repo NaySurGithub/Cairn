@@ -4,14 +4,13 @@ declare(strict_types=1);
 
 namespace cairn\check\combat;
 
-use cairn\combat\AttackFrame;
-use cairn\combat\TargetBox;
-use cairn\network\LatencyTracker;
-use cairn\state\Actor;
-use cairn\state\GameMode;
-use cairn\state\InputMode;
-use cairn\state\InteractionMode;
-use cairn\state\PlayerView;
+use cairn\core\combat\AttackFrame;
+use cairn\core\combat\TargetBox;
+use cairn\core\network\LatencyTracker;
+use cairn\core\state\Actor;
+use cairn\core\state\GameMode;
+use cairn\core\state\Input;
+use cairn\core\state\PlayerView;
 use pocketmine\math\AxisAlignedBB;
 use pocketmine\math\Vector3;
 use function abs;
@@ -135,10 +134,10 @@ final class KillAuraCheck{
 			return false;
 		}
 		$this->margin = match($frame->mode){
-			InputMode::MOUSE_KEYBOARD => 12.0,
-			InputMode::GAME_PAD => 18.0,
+			Input::MODE_MOUSE_KEYBOARD => 12.0,
+			Input::MODE_GAME_PAD => 18.0,
 			//a tap can select a target anywhere on the screen
-			InputMode::TOUCHSCREEN => $frame->interaction === InteractionMode::CROSSHAIR ? 18.0 : 90.0,
+			Input::MODE_TOUCHSCREEN => $frame->interaction === Input::INTERACTION_CROSSHAIR ? 18.0 : 90.0,
 			default => 180.0
 		};
 		$eyes = $player->getEyePos();

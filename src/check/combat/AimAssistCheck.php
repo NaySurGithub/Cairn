@@ -4,11 +4,11 @@ declare(strict_types=1);
 
 namespace cairn\check\combat;
 
-use cairn\combat\HorizontalTracking;
-use cairn\combat\RotationGcd;
-use cairn\state\Actor;
-use cairn\state\InputMode;
-use cairn\utils\Angle;
+use cairn\core\combat\Angle;
+use cairn\core\combat\HorizontalTracking;
+use cairn\core\combat\RotationGcd;
+use cairn\core\state\Actor;
+use cairn\core\state\Input;
 use pocketmine\math\Vector3;
 use function abs;
 use function atan2;
@@ -82,9 +82,9 @@ final class AimAssistCheck{
 
 	public function getReport() : string{
 		$mode = match($this->mode){
-			InputMode::MOUSE_KEYBOARD => "mouse",
-			InputMode::GAME_PAD => "gamepad",
-			InputMode::TOUCHSCREEN => "touch",
+			Input::MODE_MOUSE_KEYBOARD => "mouse",
+			Input::MODE_GAME_PAD => "gamepad",
+			Input::MODE_TOUCHSCREEN => "touch",
 			default => "unknown"
 		};
 		$step = $this->gcd->getStep();
@@ -126,7 +126,7 @@ final class AimAssistCheck{
 		}else{
 			$dx = Angle::distance($yaw, $this->yaw);
 			$dy = abs($pitch - $this->pitch);
-			if($mode === InputMode::GAME_PAD){
+			if($mode === Input::MODE_GAME_PAD){
 				$dy /= self::GAMEPAD_PITCH_SCALE;
 			}
 			$turn = $dx * $dx + $dy * $dy;
@@ -136,7 +136,7 @@ final class AimAssistCheck{
 				$this->irregularTick = null;
 			}else{
 				$step = $this->gcd->getStep();
-				$irregular = $this->gcd->record($dx, $dy, $mode === InputMode::MOUSE_KEYBOARD);
+				$irregular = $this->gcd->record($dx, $dy, $mode === Input::MODE_MOUSE_KEYBOARD);
 				if($this->pendingHit && !$this->gcd->isRecalibrating()){
 					$this->pendingHit = false;
 				}
@@ -247,7 +247,7 @@ final class AimAssistCheck{
 				$corrected = $lateral ? $this->yawCorrected : $this->pitchCorrected;
 				$this->centredHits = $corrected && $error <= 0.06 ? $this->centredHits + 1 : 0;
 			}
-			if($lateral && $this->mode === InputMode::GAME_PAD){
+			if($lateral && $this->mode === Input::MODE_GAME_PAD){
 				$this->preciseStops = $this->stopped ? $this->preciseStops + 1 : 0;
 			}
 		}

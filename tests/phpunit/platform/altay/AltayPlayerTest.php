@@ -4,9 +4,9 @@ declare(strict_types=1);
 
 namespace cairn\tests\platform\altay;
 
+use cairn\core\state\Size;
 use cairn\platform\altay\AltayPlayer;
 use cairn\platform\altay\AltayWorld;
-use cairn\state\Size;
 use cairn\tests\fixture\SimulatedPlayer;
 use cairn\tests\fixture\SimulatedWorld;
 use PHPUnit\Framework\TestCase;

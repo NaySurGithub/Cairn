@@ -4,11 +4,11 @@ declare(strict_types=1);
 
 namespace cairn\tests\platform\aquarelay;
 
-use cairn\network\TransactionQueue;
+use cairn\core\network\TransactionQueue;
+use cairn\core\state\BlockSection;
+use cairn\core\state\Position;
 use cairn\platform\aquarelay\BlockPalette;
 use cairn\platform\aquarelay\ClientWorld;
-use cairn\state\BlockSection;
-use cairn\state\Position;
 use PHPUnit\Framework\TestCase;
 
 final class ClientWorldTest extends TestCase{

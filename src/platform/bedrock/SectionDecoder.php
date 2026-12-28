@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace cairn\platform\bedrock;
 
-use cairn\state\BlockSection;
+use cairn\core\state\BlockSection;
 use pmmp\encoding\Byte;
 use pmmp\encoding\ByteBufferReader;
 use pmmp\encoding\VarInt;
