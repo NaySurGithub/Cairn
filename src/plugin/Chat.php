@@ -14,6 +14,8 @@ use cairn\check\movement\FlyCheck;
 use cairn\check\movement\JesusCheck;
 use cairn\check\movement\NoFallCheck;
 use cairn\check\movement\NoFallMotionCheck;
+use cairn\check\movement\NoSlowCheck;
+use cairn\check\movement\PhaseCheck;
 use cairn\check\movement\SpeedCheck;
 use cairn\check\movement\VelocityAxisCheck;
 use cairn\check\network\InputRateCheck;
@@ -64,6 +66,8 @@ final class Chat{
 			FlyCheck::NAME => F::AQUA . "Fly A",
 			AirJumpCheck::NAME => F::GREEN . "AirJump A",
 			JesusCheck::NAME => F::MATERIAL_LAPIS . "Jesus A",
+			PhaseCheck::NAME => F::MATERIAL_AMETHYST . "Phase A",
+			NoSlowCheck::NAME => F::YELLOW . "NoSlow A",
 			NoFallCheck::NAME => F::GREEN . "NoFall A",
 			NoFallMotionCheck::NAME => F::MATERIAL_COPPER . "NoFall B",
 			VelocityAxisCheck::HORIZONTAL => F::MATERIAL_DIAMOND . "Velocity A",

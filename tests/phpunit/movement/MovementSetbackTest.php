@@ -8,6 +8,8 @@ use cairn\check\movement\AirJumpCheck;
 use cairn\check\movement\FlyCheck;
 use cairn\check\movement\JesusCheck;
 use cairn\check\movement\MovementChecks;
+use cairn\check\movement\NoSlowCheck;
+use cairn\check\movement\PhaseCheck;
 use cairn\check\movement\SpeedCheck;
 use cairn\network\LatencyTracker;
 use cairn\network\TransactionTask;
@@ -120,6 +122,8 @@ final class MovementSetbackTest extends TestCase{
 			SpeedCheck::NAME => $this->config->speed,
 			FlyCheck::NAME => $this->config->fly,
 			JesusCheck::NAME => $this->config->jesus,
+			PhaseCheck::NAME => $this->config->phase,
+			NoSlowCheck::NAME => $this->config->noSlow,
 			AirJumpCheck::NAME => $this->config->airJump
 		};
 		return $this->handler->handle($this->player, $this->session, $check, $rules, $now);

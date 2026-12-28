@@ -11,6 +11,8 @@ use cairn\check\movement\AirJumpCheck;
 use cairn\check\movement\FlyCheck;
 use cairn\check\movement\JesusCheck;
 use cairn\check\movement\NoFallCheck;
+use cairn\check\movement\NoSlowCheck;
+use cairn\check\movement\PhaseCheck;
 use cairn\check\movement\SpeedCheck;
 use cairn\check\movement\VelocityAxisCheck;
 use cairn\check\network\InputRateCheck;
@@ -26,7 +28,7 @@ use function sprintf;
 final class InputProcessor{
 	public function __construct(private ViolationPolicy $violations, private Profiler $profiler){}
 
-	public function input(PlayerView $player, PlayerSession $session, Input $input, CairnConfig $config, int $nowNs, bool $movementKnown = true, bool $velocityKnown = true, bool $combat = true, bool $cancelMovement = true, bool $usingItemKnown = true, bool $fallKnown = true) : bool{
+	public function input(PlayerView $player, PlayerSession $session, Input $input, CairnConfig $config, int $nowNs, bool $movementKnown = true, bool $velocityKnown = true, bool $combat = true, bool $cancelMovement = true, bool $usingItemKnown = true, bool $fallKnown = true, bool $phaseOnly = false) : bool{
 		$failed = $session->recordInput($input->tick, $nowNs);
 		$movement = $session->getMovementChecks();
 		if($movement !== null && !$movement->getSetback()->acceptsPosition($input->position)){
@@ -43,20 +45,22 @@ final class InputProcessor{
 		$cancel = ($failed && $this->violations->handle($player, $session, InputRateCheck::NAME, $config->inputRate, $nowNs)) ||
 			$session->shouldCancelInput($nowNs);
 
-		if($movement !== null && $movementKnown){
+		if($movement !== null && ($movementKnown || $phaseOnly)){
 			if($cancel){
 				$movement->discardInput();
 			}else{
 				if($profile){
 					$startNs = hrtime(true);
 				}
-				$check = $movement->recordInput($player, $latency, $sequence, $nowNs);
+				$check = $movement->recordInput($player, $latency, $sequence, $nowNs, $usingItemKnown, $movementKnown);
 				if($check !== null){
 					$rules = match($check){
 						SpeedCheck::NAME => $config->speed,
 						AirJumpCheck::NAME => $config->airJump,
 						FlyCheck::NAME => $config->fly,
-						JesusCheck::NAME => $config->jesus
+						JesusCheck::NAME => $config->jesus,
+						PhaseCheck::NAME => $config->phase,
+						NoSlowCheck::NAME => $config->noSlow
 					};
 					if($this->violations->handle($player, $session, $check, $rules, $nowNs, $movement->getMeasurement($check)) && $cancelMovement){
 						$cancel = true;
@@ -101,7 +105,7 @@ final class InputProcessor{
 			$this->violations->handle($player, $session, $check, $check === NoFallCheck::NAME ? $config->noFallA : $config->noFallB, $nowNs, $detail);
 		}
 
-		if(!$movementKnown){
+		if(!$movementKnown && !$phaseOnly){
 			$movement?->discardInput();
 		}
 

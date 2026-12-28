@@ -68,6 +68,7 @@ use pocketmine\network\mcpe\protocol\types\PlayMode;
 use pocketmine\network\mcpe\protocol\types\SpawnSettings;
 use pocketmine\network\mcpe\protocol\UpdateAbilitiesPacket;
 use pocketmine\network\mcpe\protocol\UpdateAttributesPacket;
+use pocketmine\network\mcpe\protocol\UpdateBlockPacket;
 
 $vendor = $argv[1] ?? throw new InvalidArgumentException("Pass the path to the AquaRelay vendor/autoload.php");
 require $vendor;
@@ -432,6 +433,45 @@ function verifyMining(RelayListener $listener, BackendServer $backend) : void{
 	echo "Nuker A on confirmed terrain with batched inputs passed.\n";
 }
 
+function verifyWall(RelayListener $listener, BackendServer $backend) : void{
+	$player = new FixturePlayer("phase", $backend, 89);
+	start($player);
+	terrain($player);
+	metadata($player);
+	foreach([64, 65] as $y){
+		downstream($player, UpdateBlockPacket::create(new BlockPosition(5, $y, 3), 1, 0, 0));
+	}
+	$core = $listener->getSession($player)?->core ?? throw new RuntimeException("No wall session");
+	$now = hrtime(true);
+	$listener->tick($now - 3_500_000_000);
+	$id = $player->connection->probeId ?? throw new RuntimeException("Missing wall probe");
+	ensure($core->getLatency()->acknowledge($id * 1000, $now - 1_500_000_000), "Missing initial terrain ACK");
+	$listener->tick();
+	$id = $player->connection->probeId ?? throw new RuntimeException("Missing follow-up probe");
+	ensure(upstream($player, NetworkStackLatencyPacket::response($id * 1000)), "Wall ACK forwarded");
+	for($tick = 1; $tick <= 8; ++$tick){
+		ensure(!upstream($player, input($tick, 64.0, x: 4.5)), "Normal input blocked near a wall");
+	}
+	ensure(!isset($core->getLevels(hrtime(true))["phase-a"]), "Standing near a wall counted");
+	foreach([6.5, 6.5] as $x){
+		ensure(!upstream($player, input($tick++, 64.0, x: $x)), "Phase observation cancelled input");
+	}
+	ensure(($core->getLevels(hrtime(true))["phase-a"] ?? 0) === 1, "Confirmed wall traversal missed");
+	foreach([6.3, 6.1, 5.9, 5.7, 5.5, 5.3, 5.1, 4.9, 4.7, 4.5, 4.5] as $x){
+		ensure(!upstream($player, input($tick++, 64.0, x: $x)), "Gradual movement cancelled");
+	}
+	$levels = $core->getLevels(hrtime(true));
+	ensure(($levels["phase-a"] ?? 0) === 2, "Gradual wall entry missed");
+	ensure(!isset($levels["fly-a"]) && !isset($levels["speed-a"]), "Uncertain support counted as speed or flight");
+	downstream($player, UpdateBlockPacket::create(new BlockPosition(5, 64, 3), 0, 0, 0));
+	foreach([6.5, 6.5] as $x){
+		upstream($player, input($tick++, 64.0, x: $x));
+	}
+	ensure(($core->getLevels(hrtime(true))["phase-a"] ?? 0) === 2, "Unsettled wall counted");
+	(new PlayerQuitEvent($player))->call();
+	echo "Phase A on confirmed and changing walls passed.\n";
+}
+
 function liquidWalk(RelayListener $listener, BackendServer $backend) : void{
 	$player = new FixturePlayer("liquid", $backend, 63);
 	start($player);
@@ -576,6 +616,7 @@ if(in_array("--benchmark", $argv, true)){
 	integration($listener, $backend);
 	verifyMoveBroadcast($listener, $backend);
 	verifyMining($listener, $backend);
+	verifyWall($listener, $backend);
 	liquidWalk($listener, $backend);
 }
 $manager->disablePlugin($plugin);

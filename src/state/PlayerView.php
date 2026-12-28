@@ -41,6 +41,8 @@ interface PlayerView{
 
 	public function isUsingItem() : bool;
 
+	public function getSlowingItemId() : ?int;
+
 	public function isOnGround() : bool;
 
 	public function hasBlockCollision() : bool;

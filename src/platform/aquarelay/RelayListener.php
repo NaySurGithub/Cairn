@@ -478,7 +478,8 @@ final class RelayListener implements Listener{
 		if($this->inputs->input(
 			$view, $core, $input, $this->config, $nowNs, movementKnown: $grounded !== null, velocityKnown: false,
 			combat: $combat && $normal, cancelMovement: false,
-			usingItemKnown: $usingItemKnown, fallKnown: $grounded !== null && $context->palette !== null
+			usingItemKnown: $usingItemKnown, fallKnown: $grounded !== null && $context->palette !== null,
+			phaseOnly: $grounded === null && $pose && $normal && $this->config->phaseEnabled && $view->allowsMovementChecks()
 		)){
 			$event->setCancelled();
 			return;

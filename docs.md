@@ -29,7 +29,8 @@ php -d phar.readonly=0 scripts/build.php aquarelay
 | Input rate | Inputs from the network session | Inputs forwarded by the proxy |
 | Reach, Hitbox, KillAura, AutoClicker, Aim Assist | Player inputs, confirmed target state, server melee events | Attack transactions with a known player pose and a confirmed target. Coverage depends on actor metadata and standard camera behavior. |
 | Nuker A | Packet targets matched to break events, block hardness and held tool | Confirmed blocks with explicit minimum break times in the backend palette |
-| Speed, Fly, AirJump, Jesus | Applied movement and server collision | Ordered client positions, confirmed player attributes and independently checked terrain from a configured backend palette |
+| Speed, Fly, AirJump, Jesus, Phase | Applied movement and server collision | Ordered client positions, confirmed player attributes and independently checked terrain from a configured backend palette |
+| NoSlow A | Active item, use duration and applied ground movement | Suspended because the proxy cannot verify which item the backend accepted |
 | NoFall A and B | Applied positions, collision and correlated fall damage when available | Ordered client positions, confirmed ordinary terrain and confirmed player state. Fall damage is unavailable. Equipment coverage currently requires confirmed empty boots. |
 | Velocity A and B | Observed hit and its acknowledged motion | Motion provides an exemption. Measuring a response requires the hit cause and applied movement samples, which the proxy cannot establish from its packet events. |
 
@@ -277,6 +278,31 @@ expected launch motion, signed differences, pending hits and uncertain samples.
 It uses consecutive positions accepted by Altay and accounts for speed
 effects, knockback and ice. Takeoff clears partial evidence. The landing
 and the next two inputs are ignored while momentum settles.
+
+### Phase A
+
+`phase-a` checks horizontal movement through confirmed collision boxes.
+It follows short movements for up to 250 ms, allows a player to leave
+a block and ignores obstacles within a 0.65-block step. A crossing must
+intersect the path and block both horizontal axis orders. The check allows
+0.22 blocks of overlap and skips displacements over five blocks, recent
+impulses, unloaded chunks and pending terrain changes.
+
+AquaRelay needs a matching palette. If a body intersects a wall, the proxy
+can still test the crossing while checks that require ground support pause.
+Phase A only alerts by default.
+
+### NoSlow A
+
+`no-slow-a` observes sustained ground movement while Altay confirms use
+of a vanilla bow, food or drinkable potion. It allows six inputs for momentum
+and requires six consecutive steps above the allowance. The allowance is
+60% of the estimated unrestricted ground speed plus a rounding margin.
+This threshold is empirical. Air travel, changing items, an impulse or
+uncertain terrain interrupts the sample.
+
+NoSlow A only alerts by default. An AquaRelay latency reply confirms
+delivery of player metadata but cannot establish which item is in use.
 
 ### Fly A
 

@@ -217,6 +217,11 @@ final class RelayPlayer implements PlayerView{
 		return $this->usingItem;
 	}
 
+	public function getSlowingItemId() : ?int{
+		//the acknowledged ACTION flag does not identify the item accepted by the backend
+		return null;
+	}
+
 	public function isOnGround() : bool{
 		return $this->onGround;
 	}

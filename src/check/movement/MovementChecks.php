@@ -30,10 +30,13 @@ final class MovementChecks{
 	private ?FlyCheck $fly;
 	private ?AirJumpCheck $airJump;
 	private ?JesusCheck $jesus;
+	private ?PhaseCheck $phase;
+	private ?NoSlowCheck $noSlow;
 	private ?Position $last = null;
 	private int $tick = 0;
 	private int $inputNs = 0;
 	private bool $grounded = false;
+	private bool $supportKnown = false;
 	private int $skipSpeed = 0;
 	private int $skipFly = 0;
 	private int $boostTicks = 0;
@@ -45,9 +48,11 @@ final class MovementChecks{
 	private int $samples = 0;
 	private int $gaps = 0;
 
-	public function __construct(bool $speed, bool $fly, private bool $airJumpEnabled, bool $jesus = false){
+	public function __construct(bool $speed, bool $fly, private bool $airJumpEnabled, bool $jesus = false, bool $phase = false, bool $noSlow = false){
 		$this->setback = new MovementSetback();
 		$this->jesus = $jesus ? new JesusCheck() : null;
+		$this->phase = $phase ? new PhaseCheck() : null;
+		$this->noSlow = $noSlow ? new NoSlowCheck() : null;
 		$this->speed = $speed ? new SpeedCheck() : null;
 		$this->fly = $fly ? new FlyCheck() : null;
 		//classify jumps even when only fly is enabled
@@ -69,6 +74,12 @@ final class MovementChecks{
 		return true;
 	}
 
+	private function resetTerrainChecks() : void{
+		$this->jesus?->reset();
+		$this->phase?->reset();
+		$this->noSlow?->reset();
+	}
+
 	private function resetVertical() : void{
 		if(!$this->verticalActive){
 			return;
@@ -82,7 +93,7 @@ final class MovementChecks{
 
 	public function discardInput() : void{
 		$this->last = null;
-		$this->jesus?->reset();
+		$this->resetTerrainChecks();
 		$this->speed?->reset(true);
 		$this->resetVertical();
 	}
@@ -99,7 +110,7 @@ final class MovementChecks{
 
 	public function synchronize(int $nowNs) : void{
 		$this->last = null;
-		$this->jesus?->reset();
+		$this->resetTerrainChecks();
 		$this->speed?->reset();
 		$this->resetVertical();
 		$this->syncNs = $nowNs;
@@ -115,7 +126,7 @@ final class MovementChecks{
 		if($horizontal === 0.0 && $motion->y === 0.0){
 			return;
 		}
-		$this->jesus?->reset();
+		$this->resetTerrainChecks();
 		$this->horizontalImpulse = max($this->horizontalImpulse, $horizontal);
 		$this->motionNs = $nowNs;
 		$this->motionTicks = 16;
@@ -128,13 +139,18 @@ final class MovementChecks{
 		$this->speed?->reset();
 	}
 
+	private function canCheckTerrain(PlayerView $player) : bool{
+		return $this->motionTicks === 0 && $this->verticalTicks === 0 && $this->boostTicks === 0 &&
+			$this->skipSpeed === 0 && !$player->isSwimming() && !$player->getAllowFlight();
+	}
+
 	private static function waiting(int $sentNs, LatencyTracker $latency, int $nowNs) : bool{
 		$confirmed = $latency->getLastConfirmedSendNs($nowNs);
 		return ($confirmed === null || $confirmed <= $sentNs) && $nowNs - $sentNs < LatencyTracker::TIMEOUT_NS;
 	}
 
-	/** @return SpeedCheck::NAME|FlyCheck::NAME|AirJumpCheck::NAME|JesusCheck::NAME|null */
-	public function recordInput(PlayerView $player, LatencyTracker $latency, int $tick, int $nowNs) : ?string{
+	/** @return SpeedCheck::NAME|FlyCheck::NAME|AirJumpCheck::NAME|JesusCheck::NAME|PhaseCheck::NAME|NoSlowCheck::NAME|null */
+	public function recordInput(PlayerView $player, LatencyTracker $latency, int $tick, int $nowNs, bool $usingItemKnown = true, bool $supportKnown = true) : ?string{
 		if($this->setback->awaitsPosition()){
 			return null;
 		}
@@ -153,6 +169,8 @@ final class MovementChecks{
 		$last = $this->last;
 		$grounded = $player->isOnGround();
 		$wasGrounded = $this->grounded;
+		$hadSupportSample = $this->supportKnown;
+		$this->supportKnown = $supportKnown;
 		$gap = $tick - $this->tick;
 		$elapsed = $nowNs - $this->inputNs;
 		$this->tick = $tick;
@@ -179,7 +197,7 @@ final class MovementChecks{
 		$mode = $state->getGameMode();
 		if(!$player->allowsMovementChecks() || $mode === GameMode::CREATIVE || $mode === GameMode::SPECTATOR ||
 			!$feet->getWorld()->isInLoadedTerrain($feet)){
-			$this->jesus?->reset();
+			$this->resetTerrainChecks();
 			$this->skipSpeed = $this->skipFly = 12;
 			$this->speed?->reset();
 			$this->resetVertical();
@@ -209,15 +227,32 @@ final class MovementChecks{
 			}
 		}
 
+		//the proxy cannot establish support inside a wall. only the swept collision is usable there
+		if(!$supportKnown || !$hadSupportSample){
+			$this->speed?->reset(true);
+			$this->noSlow?->reset();
+			$this->jesus?->reset();
+			$this->resetVertical();
+			if($this->phase !== null && $this->canCheckTerrain($player) && $horizontal !== 0.0){
+				return $this->phase->record($last, $feet, $player->getSize(), $latency, $nowNs) ? PhaseCheck::NAME : null;
+			}
+			$this->phase?->reset();
+			return null;
+		}
+
 		if($this->boostTicks > 0){
 			--$this->boostTicks;
 		}elseif($this->jesus !== null && $this->motionTicks === 0 && $this->verticalTicks === 0 &&
 			$this->jesus->record($player, $latency, $feet, $horizontal, $dy, $tick, $nowNs)){
 			$this->resetVertical();
+			$this->phase?->reset();
+			$this->noSlow?->reset();
 			return JesusCheck::NAME;
 		}
 
 		if($grounded && $wasGrounded && $horizontal === 0.0 && $dy === 0.0){
+			$this->phase?->reset();
+			$this->noSlow?->reset();
 			if($this->skipSpeed === 0 && $this->motionTicks === 0){
 				$this->setback->recordGround($feet);
 			}
@@ -230,9 +265,25 @@ final class MovementChecks{
 		++$this->samples;
 		$terrain = MovementTerrain::NORMAL;
 		$size = null;
+		$stable = ($this->phase !== null || $this->noSlow !== null) && $this->canCheckTerrain($player);
+		if($this->phase !== null){
+			if(!$stable || $horizontal === 0.0){
+				$this->phase->reset();
+			}else{
+				$size = $player->getSize();
+				if($this->phase->record($last, $feet, $size, $latency, $nowNs)){
+					$this->noSlow?->reset();
+					return PhaseCheck::NAME;
+				}
+			}
+		}
+		$item = $this->noSlow !== null && $usingItemKnown && $stable && $grounded && $wasGrounded &&
+			abs($dy) < 0.001 && $player->isUsingItem() ? $player->getSlowingItemId() : null;
 		//check takeoff and fast movement immediately, then sample ordinary jumps every four inputs
-		if($grounded ? $horizontal > 0.09 : $wasGrounded || $horizontal > 0.1764 || ($dy > -0.5 && ($tick & 3) === ($player->getId() & 3))){
-			$size = $player->getSize();
+		$inspect = $grounded ? $horizontal > 0.09 || $item !== null :
+			$wasGrounded || $horizontal > 0.1764 || ($dy > -0.5 && ($tick & 3) === ($player->getId() & 3));
+		if($inspect){
+			$size ??= $player->getSize();
 			$terrain = MovementTerrain::inspect($feet, $size, $dy > 0.0 && $horizontal > 0.09);
 			if($wasGrounded && !$grounded){
 				$terrain = max($terrain, MovementTerrain::inspect($last, $size));
@@ -247,6 +298,17 @@ final class MovementChecks{
 		//the input reflecting an effect can arrive a round trip after we sent it
 		$effectNs = $state->hasEffects() ? $nowNs - ($latency->getRttNs($nowNs) ?? 0) - $latency->getJitterAllowanceNs($nowNs) : null;
 		$speed = false;
+		$noSlow = false;
+		if($item !== null && ($terrain !== MovementTerrain::NORMAL || $size === null || $latency->getReachWindowNs($nowNs) === null ||
+			$latency->getTransactions()->hasUnsettledPlayerState() ||
+			MovementTerrain::hasUnsettledFloor($feet, $size, $latency->getTransactions(), $nowNs) ||
+			MovementTerrain::inspect($last, $size) !== MovementTerrain::NORMAL ||
+			MovementTerrain::hasUnsettledFloor($last, $size, $latency->getTransactions(), $nowNs))){
+			$item = null;
+		}
+		if($item === null){
+			$this->noSlow?->reset();
+		}
 		//the landing segment still includes air travel. allow two more inputs for momentum
 		if($grounded && !$wasGrounded){
 			$this->skipSpeed = max($this->skipSpeed, 3);
@@ -257,17 +319,21 @@ final class MovementChecks{
 			}
 			$this->speed?->reset(!$grounded);
 		}else{
-			if($this->speed !== null){
+			if($this->speed !== null || $item !== null){
 				$attribute = max($player->getMovementSpeed(), $state->getAttribute(Attribute::MOVEMENT_SPEED) ?? 0.0);
 				$minimum = 0.13;
 				if($effectNs !== null && ($amplifier = $state->getEffectAmplifier(EffectIds::SPEED, $effectNs)) !== null){
 					$minimum *= 1.0 + 0.2 * ($amplifier + 1);
 				}
 				$precision = max(abs($feet->x), abs($feet->z)) / 8_388_608.0;
-				$speed = $this->speed->record($horizontal, max($attribute, $minimum), $this->horizontalImpulse, $precision);
+				$attribute = max($attribute, $minimum);
+				$speed = $this->speed?->record($horizontal, $attribute, $this->horizontalImpulse, $precision) ?? false;
+				if($item !== null){
+					$noSlow = $this->noSlow->record($horizontal, $attribute, $precision, $item);
+				}
 			}
 			//grounded steps over liquid would evict the bank before Jesus can flag
-			if($this->motionTicks === 0 && ($this->speed?->isWithinLimit() ?? true) && !$this->jesus?->isOverLiquid()){
+			if(!$noSlow && $this->motionTicks === 0 && ($this->speed?->isWithinLimit() ?? true) && !$this->jesus?->isOverLiquid()){
 				$this->setback->recordGround($feet);
 			}
 		}
@@ -303,8 +369,8 @@ final class MovementChecks{
 			$slow = $effectNs !== null && $state->getEffectAmplifier(EffectIds::SLOW_FALLING, $effectNs) !== null;
 			$fly = $this->fly?->record($dy, max($this->takeoffJump, $jump), $slow, $precision) ?? false;
 			if($pending || $airJump || $fly){
-				if($size === null){
-					$size = $player->getSize();
+				$size ??= $player->getSize();
+				if(!$inspect){
 					$terrain = MovementTerrain::inspect($feet, $size);
 				}
 				$queue = $latency->getTransactions();
@@ -322,7 +388,7 @@ final class MovementChecks{
 		}else{
 			$this->resetVertical();
 		}
-		return $speed ? SpeedCheck::NAME : null;
+		return $speed ? SpeedCheck::NAME : ($noSlow ? NoSlowCheck::NAME : null);
 	}
 
 	public function getMeasurement(string $name) : string{
@@ -331,6 +397,8 @@ final class MovementChecks{
 			AirJumpCheck::NAME => $this->airJump,
 			FlyCheck::NAME => $this->fly,
 			JesusCheck::NAME => $this->jesus,
+			PhaseCheck::NAME => $this->phase,
+			NoSlowCheck::NAME => $this->noSlow,
 			default => null
 		})?->getMeasurement() ?? "";
 	}

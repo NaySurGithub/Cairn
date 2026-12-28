@@ -260,8 +260,10 @@ final class PlayerSession{
 		$this->velocityChecks = $config->velocityAEnabled || $config->velocityBEnabled ?
 			new VelocityChecks($config->velocityAEnabled, $config->velocityBEnabled) : null;
 		$this->movementChecks = $config->speedEnabled || $config->flyEnabled || $config->airJumpEnabled || $config->jesusEnabled ||
+			$config->phaseEnabled || $config->noSlowEnabled ||
 			($config->velocityAEnabled && $config->velocityA->setback > 0) || ($config->velocityBEnabled && $config->velocityB->setback > 0) ?
-			new MovementChecks($config->speedEnabled, $config->flyEnabled, $config->airJumpEnabled, $config->jesusEnabled) : null;
+			new MovementChecks($config->speedEnabled, $config->flyEnabled, $config->airJumpEnabled, $config->jesusEnabled,
+				$config->phaseEnabled, $config->noSlowEnabled) : null;
 		$this->attackTarget = null;
 		$this->autoClicker = $config->autoClickerEnabled ? new AutoClickerCheck() : null;
 		$this->nuker = $config->nukerEnabled ? new NukerCheck() : null;

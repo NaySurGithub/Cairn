@@ -13,7 +13,12 @@ use pocketmine\entity\EntitySizeInfo;
 use pocketmine\entity\Living;
 use pocketmine\event\entity\EntityDamageEvent;
 use pocketmine\inventory\ArmorInventory;
+use pocketmine\item;
+use pocketmine\item\Bow;
 use pocketmine\item\enchantment\VanillaEnchantments;
+use pocketmine\item\Food;
+use pocketmine\item\ItemTypeIds;
+use pocketmine\item\Potion;
 use pocketmine\math\Vector3;
 use pocketmine\network\mcpe\NetworkSession;
 use pocketmine\network\mcpe\protocol\MovePlayerPacket;
@@ -24,6 +29,49 @@ use function ceil;
 use function is_finite;
 
 final readonly class AltayPlayer implements CorrectablePlayer{
+	private const FOOD_CLASSES = [
+		ItemTypeIds::APPLE => item\Apple::class,
+		ItemTypeIds::BAKED_POTATO => item\BakedPotato::class,
+		ItemTypeIds::BEETROOT => item\Beetroot::class,
+		ItemTypeIds::BEETROOT_SOUP => item\BeetrootSoup::class,
+		ItemTypeIds::BREAD => item\Bread::class,
+		ItemTypeIds::CARROT => item\Carrot::class,
+		ItemTypeIds::CHORUS_FRUIT => item\ChorusFruit::class,
+		ItemTypeIds::CLOWNFISH => item\Clownfish::class,
+		ItemTypeIds::COOKED_CHICKEN => item\CookedChicken::class,
+		ItemTypeIds::COOKED_FISH => item\CookedFish::class,
+		ItemTypeIds::COOKED_MUTTON => item\CookedMutton::class,
+		ItemTypeIds::COOKED_PORKCHOP => item\CookedPorkchop::class,
+		ItemTypeIds::COOKED_RABBIT => item\CookedRabbit::class,
+		ItemTypeIds::COOKED_SALMON => item\CookedSalmon::class,
+		ItemTypeIds::COOKIE => item\Cookie::class,
+		ItemTypeIds::DRIED_KELP => item\DriedKelp::class,
+		ItemTypeIds::ENCHANTED_GOLDEN_APPLE => item\GoldenAppleEnchanted::class,
+		ItemTypeIds::GLOW_BERRIES => item\GlowBerries::class,
+		ItemTypeIds::GOLDEN_APPLE => item\GoldenApple::class,
+		ItemTypeIds::GOLDEN_CARROT => item\GoldenCarrot::class,
+		ItemTypeIds::HONEY_BOTTLE => item\HoneyBottle::class,
+		ItemTypeIds::MELON => item\Melon::class,
+		ItemTypeIds::MUSHROOM_STEW => item\MushroomStew::class,
+		ItemTypeIds::POISONOUS_POTATO => item\PoisonousPotato::class,
+		ItemTypeIds::POTATO => item\Potato::class,
+		ItemTypeIds::PUFFERFISH => item\Pufferfish::class,
+		ItemTypeIds::PUMPKIN_PIE => item\PumpkinPie::class,
+		ItemTypeIds::RABBIT_STEW => item\RabbitStew::class,
+		ItemTypeIds::RAW_BEEF => item\RawBeef::class,
+		ItemTypeIds::RAW_CHICKEN => item\RawChicken::class,
+		ItemTypeIds::RAW_FISH => item\RawFish::class,
+		ItemTypeIds::RAW_MUTTON => item\RawMutton::class,
+		ItemTypeIds::RAW_PORKCHOP => item\RawPorkchop::class,
+		ItemTypeIds::RAW_RABBIT => item\RawRabbit::class,
+		ItemTypeIds::RAW_SALMON => item\RawSalmon::class,
+		ItemTypeIds::ROTTEN_FLESH => item\RottenFlesh::class,
+		ItemTypeIds::SPIDER_EYE => item\SpiderEye::class,
+		ItemTypeIds::STEAK => item\Steak::class,
+		ItemTypeIds::SUSPICIOUS_STEW => item\SuspiciousStew::class,
+		ItemTypeIds::SWEET_BERRIES => item\SweetBerries::class
+	];
+
 	public function __construct(private Player $player, private ?NetworkSession $connection = null){}
 
 	public static function actor(Living $target) : Actor{
@@ -119,6 +167,28 @@ final readonly class AltayPlayer implements CorrectablePlayer{
 
 	public function isUsingItem() : bool{
 		return $this->player->isUsingItem();
+	}
+
+	public function getSlowingItemId() : ?int{
+		$player = $this->player;
+		//changing the held slot or its contents cancels use and resets the duration
+		if(!$player->isUsingItem() || ($duration = $player->getItemUseDuration()) <= 0){
+			return null;
+		}
+
+		$item = $player->getInventory()->getItemInHand();
+		if($item->isNull()){
+			return null;
+		}
+		$id = $item->getTypeId();
+		if($item::class === Bow::class && $id === ItemTypeIds::BOW){
+			return $id;
+		}
+		if(($item::class === Potion::class && $id === ItemTypeIds::POTION) ||
+			($item instanceof Food && (self::FOOD_CLASSES[$id] ?? null) === $item::class)){
+			return $duration < $item->getMinUseDuration() ? $id : null;
+		}
+		return null;
 	}
 
 	public function isOnGround() : bool{
