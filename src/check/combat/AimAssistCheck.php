@@ -56,6 +56,10 @@ final class AimAssistCheck{
 	private float $targetYaw = 0.0;
 	private float $targetPitch = 0.0;
 	private float $targetHeight = 0.0;
+	private float $previousYaw = 0.0;
+	private float $previousPitch = 0.0;
+	private bool $yawCorrected = false;
+	private bool $pitchCorrected = false;
 	private int $centredHits = 0;
 	private int $preciseStops = 0;
 
@@ -109,7 +113,8 @@ final class AimAssistCheck{
 			$this->reset();
 			return;
 		}
-		if($this->mode !== $mode || $tick !== $this->tick + 1 || $nowNs - $this->inputNs > 500_000_000){
+		$continuous = $this->mode === $mode && $tick === $this->tick + 1 && $nowNs - $this->inputNs <= 500_000_000;
+		if(!$continuous){
 			$this->reset();
 			$this->mode = $mode;
 		}elseif(!$turned){
@@ -144,6 +149,13 @@ final class AimAssistCheck{
 				}
 			}
 		}
+		if($this->targetId !== null){
+			//a steady turn can stay centred without any adjustment between attacks
+			$this->yawCorrected = $this->yawCorrected || Angle::distance($yaw, 2 * $this->yaw - $this->previousYaw) > 0.001;
+			$this->pitchCorrected = $this->pitchCorrected || abs($pitch - 2 * $this->pitch + $this->previousPitch) > 0.001;
+		}
+		$this->previousYaw = $continuous ? $this->yaw : $yaw;
+		$this->previousPitch = $continuous ? $this->pitch : $pitch;
 		$this->tick = $tick;
 		$this->inputNs = $nowNs;
 		$this->yaw = $yaw;
@@ -232,12 +244,14 @@ final class AimAssistCheck{
 			//knockback directly away from the player may only change the pitch
 			$vertical = abs($this->pitch - $this->targetPitch) >= 0.15 && abs($this->targetHeight - $height) <= 0.001;
 			if($lateral || $vertical){
-				$this->centredHits = $error <= 0.06 ? $this->centredHits + 1 : 0;
+				$corrected = $lateral ? $this->yawCorrected : $this->pitchCorrected;
+				$this->centredHits = $corrected && $error <= 0.06 ? $this->centredHits + 1 : 0;
 			}
 			if($lateral && $this->mode === InputMode::GAME_PAD){
 				$this->preciseStops = $this->stopped ? $this->preciseStops + 1 : 0;
 			}
 		}
+		$this->yawCorrected = $this->pitchCorrected = false;
 		$this->targetId = $target->id;
 		$this->targetX = $dx;
 		$this->targetZ = $dz;

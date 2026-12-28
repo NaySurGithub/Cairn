@@ -10,10 +10,12 @@ use function atan2;
 use function max;
 use function min;
 use function rad2deg;
+use function round;
 
 final class HorizontalTracking{
 	private ?int $targetId = null;
 	private float $yaw = 0.0;
+	private float $yawPerTick = 0.0;
 	private float $pitch = 0.0;
 	private float $bearing = 0.0;
 	private float $x = 0.0;
@@ -23,6 +25,7 @@ final class HorizontalTracking{
 
 	public function reset() : void{
 		$this->targetId = null;
+		$this->yawPerTick = 0.0;
 		$this->hits = 0;
 	}
 
@@ -47,16 +50,20 @@ final class HorizontalTracking{
 				return false;
 			}
 		}else{
-			if(Angle::distance($yaw, $this->yaw) < 0.1 || Angle::distance($bearing, $this->bearing) < 0.12 ||
+			$elapsed = $tick - $this->lastTurnTick;
+			if($elapsed <= 0 || Angle::distance($yaw, $this->yaw) < 0.1 || Angle::distance($bearing, $this->bearing) < 0.12 ||
 				($x - $this->x) ** 2 + ($z - $this->z) ** 2 < 0.0025){
 				return false;
 			}
-			//a fresh turn must bring the crosshair closer than leaving the camera still
-			if(Angle::distance($this->yaw, $bearing) > $error + 0.06){
-				++$this->hits;
-			}else{
+			//continuing a steady turn is neutral, only a correction adds evidence
+			$predictedYaw = $this->yaw + $this->yawPerTick * $elapsed;
+			if(Angle::distance($this->yaw, $bearing) <= $error + 0.06){
 				$this->hits = max(0, $this->hits - 1);
+			}elseif(Angle::distance($predictedYaw, $bearing) > $error + 0.06){
+				++$this->hits;
 			}
+			$delta = $yaw - $this->yaw;
+			$this->yawPerTick = ($delta - 360.0 * round($delta / 360.0)) / $elapsed;
 		}
 		$this->targetId = $id;
 		$this->yaw = $yaw;

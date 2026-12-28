@@ -220,10 +220,12 @@ The `aim-assist` check covers melee attacks against players and mobs with a
 mouse, controller or touchscreen. It learns a rotation step when enough
 samples agree and looks for repeated deviations near hits. It also checks
 how closely the crosshair tracks a target as either player or mob moves, using
-positions covered by the attacker's replies. Horizontal tracking compares
-successive turns with the changing direction of the nearest part of the
-hitbox, even while the rotation step is still unknown. Repeated hits with
-a fixed view do not count as corrections. Controller inputs are checked
+positions covered by the attacker's replies. Horizontal tracking counts a
+correction when it brings the crosshair closer to the hitbox than both a
+fixed view and continuing the previous turn at the same speed. Centering
+also requires a change in angular speed. During a mouse sensitivity change,
+Cairn tries the spacing between distinct turns to recover very small steps
+or turns with many mouse counts. Controller inputs are checked
 for repeated abrupt stops on target. A single unusual turn never triggers
 an alert. Use `/cairn info <player>` to see the input mode, estimated step
 and hit counters. Keep automatic actions disabled while reviewing real play.

@@ -15,6 +15,7 @@ final class RotationGcd{
 	private const TRIAL_COUNT = 8;
 	private const MIN_COUNTS = 4;
 	private const MIN_STEP = 0.006;
+	private const MIN_MOUSE_STEP = 0.001;
 	private const MAX_DIVISOR = 16;
 
 	/** @var list<float> */
@@ -50,6 +51,9 @@ final class RotationGcd{
 
 		$tolerance = $this->tolerance;
 		if($yaw <= $tolerance && $pitch <= $tolerance){
+			if($this->trial){
+				$this->sample($yaw, $pitch);
+			}
 			return false;
 		}
 		$error = abs($yaw - round($yaw / $step) * $step);
@@ -85,15 +89,16 @@ final class RotationGcd{
 		if($this->trial){
 			$this->sample($yaw, $pitch);
 		}
-		return !$regular && $error >= 0.0015 && $step === $this->step;
+		return !$regular && $error >= min(0.0015, $step * 0.25) && $step === $this->step;
 	}
 
 	private function sample(float $yaw, float $pitch) : void{
 		$previous = count($this->samples);
-		if($yaw >= self::MIN_STEP){
+		$minimum = $this->trial ? self::MIN_MOUSE_STEP : self::MIN_STEP;
+		if($yaw >= $minimum){
 			$this->samples[] = $yaw;
 		}
-		if($pitch >= self::MIN_STEP){
+		if($pitch >= $minimum){
 			$this->samples[] = $pitch;
 		}
 		$count = count($this->samples);
@@ -107,7 +112,7 @@ final class RotationGcd{
 		[$step, $this->continuous] = self::estimate($this->samples, $this->step !== null);
 		if($step !== null){
 			$this->step = $step;
-			$this->tolerance = max(0.0005, $step * 0.04);
+			$this->tolerance = max(min(0.0005, $step * 0.1), $step * 0.04);
 			$this->regular = self::SAMPLE_COUNT;
 			$this->trial = false;
 		}
@@ -126,11 +131,10 @@ final class RotationGcd{
 			return [null, false];
 		}
 		$calibrate = count($samples) >= self::SAMPLE_COUNT;
-		if($calibrate){
-			//the smallest possible step gives the widest range of rounded counts
+		if($calibrate && !$trial){
+			//the smallest divisor-based step gives the widest range of rounded counts
 			$maxCount = round($largest / ($smallest / self::MAX_DIVISOR));
-			$calibrate = $maxCount - round($smallest / ($largest / $maxCount)) + 1 >= self::MIN_COUNTS;
-			if(!$calibrate && !$trial){
+			if($maxCount - round($smallest / ($largest / $maxCount)) + 1 < self::MIN_COUNTS){
 				return [null, false];
 			}
 		}
@@ -148,27 +152,57 @@ final class RotationGcd{
 			if(!$needFit && $maxCount - round($smallest / $step) + 1 < self::MIN_COUNTS){
 				continue;
 			}
-			$tolerance = max(0.00035, $step * 0.015);
-			$counts = [];
-			$sum = 0.0;
-			$weight = 0;
-			foreach($samples as $angle){
-				$n = (int) round($angle / $step);
-				if(abs($angle - $n * $step) > $tolerance){
-					continue 2;
-				}
-				$counts[$n] = true;
-				$sum += $angle * $n;
-				$weight += $n * $n;
+			$fit = self::fit($samples, $step, max(0.00035, $step * 0.015));
+			if($fit === null){
+				continue;
 			}
 			if(!$calibrate){
 				return [null, false];
 			}
 			$needFit = false;
-			if(count($counts) >= self::MIN_COUNTS){
-				return [$sum / $weight, false];
+			if($fit[1] >= self::MIN_COUNTS){
+				return [$fit[0], false];
+			}
+		}
+
+		if($trial){
+			//even the shortest turn can span many counts. try adjacent counts instead
+			$gap = $largest - $smallest;
+			foreach($samples as $angle){
+				$delta = $angle - $smallest;
+				if($delta >= self::MIN_MOUSE_STEP && $delta < $gap){
+					$gap = $delta;
+				}
+			}
+			if($gap >= self::MIN_MOUSE_STEP){
+				$step = $largest / round($largest / $gap);
+				//a fixed tolerance could accept almost any angle on a fine grid
+				$fit = self::fit($samples, $step, max(0.00006, $step * 0.015));
+				if($fit !== null && $fit[1] >= self::MIN_COUNTS){
+					return [$calibrate ? $fit[0] : null, false];
+				}
 			}
 		}
 		return [null, $needFit];
+	}
+
+	/**
+	 * @param non-empty-list<float> $samples
+	 * @return array{float, int}|null fitted step and number of distinct counts
+	 */
+	private static function fit(array $samples, float $step, float $tolerance) : ?array{
+		$counts = [];
+		$sum = 0.0;
+		$weight = 0;
+		foreach($samples as $angle){
+			$n = (int) round($angle / $step);
+			if($n === 0 || abs($angle - $n * $step) > $tolerance){
+				return null;
+			}
+			$counts[$n] = true;
+			$sum += $angle * $n;
+			$weight += $n * $n;
+		}
+		return [$sum / $weight, count($counts)];
 	}
 }
