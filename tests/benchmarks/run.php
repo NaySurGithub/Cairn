@@ -22,6 +22,7 @@ use pocketmine\network\mcpe\protocol\MoveActorAbsolutePacket;
 use pocketmine\network\mcpe\protocol\NetworkStackLatencyPacket;
 use pocketmine\network\mcpe\protocol\SetActorMotionPacket;
 
+require __DIR__ . "/TickCpu.php";
 require dirname(__DIR__, 2) . "/vendor/autoload.php";
 
 const TICK_BUDGET_MS = 2.5;
@@ -45,7 +46,7 @@ function timeHandlers(Cairn $plugin, int &$elapsedNs) : void{
 	}
 }
 
-function benchmark(int $count, bool $realtime, bool $movement, bool $profile) : void{
+function benchmark(int $count, bool $realtime, bool $movement, bool $profile, ?TickCpu $cpu) : void{
 	$world = $movement ? new SimulatedWorld() : null;
 	$settings = Environment::settings();
 	if(!$realtime){
@@ -89,6 +90,7 @@ function benchmark(int $count, bool $realtime, bool $movement, bool $profile) : 
 			new SimulatedInput($tick, testYaw: $tick * 0.15, testPosition: new Vector3($to->x, 65.621, 0)) :
 			new SimulatedInput($tick);
 		$handlerNs = 0;
+		$cpu?->start();
 		$start = hrtime(true);
 		$plugin->getScheduler()->mainThreadHeartbeat($tick);
 		if($profile){
@@ -127,6 +129,7 @@ function benchmark(int $count, bool $realtime, bool $movement, bool $profile) : 
 		}
 		$elapsedNs = hrtime(true) - $start;
 		if($tick >= $warmup){
+			$cpu?->stop();
 			$samples[] = $elapsedNs / 1_000_000;
 			if($profile){
 				$handlerSamples[] = $handlerNs / 1_000_000;
@@ -141,6 +144,7 @@ function benchmark(int $count, bool $realtime, bool $movement, bool $profile) : 
 	if($realtime && $acknowledged < $count * intdiv($warmup + $duration - 40, 3)){
 		throw new RuntimeException("Too few ACKs for the simulated transaction load");
 	}
+	$cpu?->report();
 	sort($samples, SORT_NUMERIC);
 	$p99 = $samples[(int) ceil($duration * 0.99) - 1];
 	printf("%3d players   mean %.3f ms   p99 %.3f ms   %.2f%% of 50 ms at p99   %d ACKs\n",
@@ -166,5 +170,5 @@ echo $movement ? "Walking and turning in a simulated world.\n" : "Event dispatch
 echo $realtime ? "20 TPS, 200 samples after warmup.\n" : "Accelerated, 1000 samples after warmup.\n";
 $counts = in_array("--100", $argv, true) ? [100] : [50, 100, 200];
 foreach($counts as $count){
-	benchmark($count, $realtime, $movement, $profile);
+	benchmark($count, $realtime, $movement, $profile, in_array("--cpu", $argv, true) ? new TickCpu() : null);
 }

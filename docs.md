@@ -445,7 +445,7 @@ eight viewers per movement and replies delayed by 40 ticks. Timings include
 the simulated events and plugin handlers. They exclude transport, packet
 encoding, terrain and physics.
 
-The target for 100 players is 2.5 ms at p99, or 5% of a 50 ms tick. Run
+The targets for 100 players are 1.5 ms on average and 2.5 ms at p99 (3% and 5% of a 50 ms tick). Run
 `composer benchmark -- --realtime --100` to measure this load alone. The
 accelerated loop uses wall time for probes, so it processes fewer ACKs per
 tick. Compare results on the same hardware with the same PHP settings.
@@ -454,6 +454,10 @@ Add `--world` to exercise ground movement with changing positions and camera
 angles in a loaded stub world. CI also runs `composer benchmark:jit -- --realtime --100 --world`
 with PHP's tracing JIT requested. Check the reported JIT status because some
 server builds lack JIT support. Neither scenario includes attack events.
+
+Both fixtures accept `--cpu` to report process CPU time per tick, including the
+fixture. This excludes time waiting for the OS to schedule the process. Use
+wall time to assess the tick budget.
 
 Use `--handlers` to time Cairn's handlers and scheduler within each tick.
 This adds timer overhead. The budget line always uses the entire event loop,

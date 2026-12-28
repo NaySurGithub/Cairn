@@ -514,7 +514,7 @@ final class TimedListener implements Listener{
 	}
 }
 
-function benchmark(RelayListener $listener, BackendServer $backend, bool $profile) : void{
+function benchmark(RelayListener $listener, BackendServer $backend, bool $profile, ?TickCpu $cpu) : void{
 	$timer = null;
 	$handlerSamples = [];
 	if($profile){
@@ -535,6 +535,7 @@ function benchmark(RelayListener $listener, BackendServer $backend, bool $profil
 	$acks = 0;
 	$started = hrtime(true);
 	for($tick = 0; $tick < 260; ++$tick){
+		$cpu?->start();
 		$start = hrtime(true);
 		$listener->tick($start);
 		if($timer !== null){
@@ -561,6 +562,7 @@ function benchmark(RelayListener $listener, BackendServer $backend, bool $profil
 		}
 		$elapsed = hrtime(true) - $start;
 		if($tick >= 60){
+			$cpu?->stop();
 			$samples[] = $elapsed / 1_000_000;
 			if($timer !== null){
 				$handlerSamples[] = $timer->elapsedNs / 1_000_000;
@@ -571,6 +573,7 @@ function benchmark(RelayListener $listener, BackendServer $backend, bool $profil
 			usleep(intdiv($remaining, 1000));
 		}
 	}
+	$cpu?->report();
 	sort($samples);
 	ensure($acks > 6_000, "Too few ACKs");
 	printf("AquaRelay fixture | 100 players | 20 TPS | 40-tick RTT | %d ACKs | mean %.3f ms | p99 %.3f ms\n", $acks, array_sum($samples) / count($samples), $samples[197]);
@@ -610,7 +613,8 @@ ensure(!class_exists("pocketmine\\player\\Player"), "Fixture loaded Altay classe
 $listener = (new ReflectionProperty($plugin, "listener"))->getValue($plugin);
 $backend = BackendServer::create("fixture", "127.0.0.1", 19133, 0);
 if(in_array("--benchmark", $argv, true)){
-	benchmark($listener, $backend, in_array("--handlers", $argv, true));
+	require __DIR__ . "/../benchmarks/TickCpu.php";
+	benchmark($listener, $backend, in_array("--handlers", $argv, true), in_array("--cpu", $argv, true) ? new TickCpu() : null);
 }else{
 	verifyPacketReader();
 	integration($listener, $backend);
