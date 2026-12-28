@@ -150,7 +150,7 @@ final class MovementChecks{
 	}
 
 	/** @return SpeedCheck::NAME|FlyCheck::NAME|AirJumpCheck::NAME|JesusCheck::NAME|PhaseCheck::NAME|NoSlowCheck::NAME|null */
-	public function recordInput(PlayerView $player, LatencyTracker $latency, int $tick, int $nowNs, bool $usingItemKnown = true, bool $supportKnown = true) : ?string{
+	public function recordInput(PlayerView $player, LatencyTracker $latency, int $tick, int $nowNs, bool $usingItemKnown = true, bool $supportKnown = true, ?Position $feet = null) : ?string{
 		if($this->setback->awaitsPosition()){
 			return null;
 		}
@@ -165,7 +165,7 @@ final class MovementChecks{
 		}
 
 		//NOTE: the previous input has been applied by now, even if both arrived in the same tick
-		$feet = $player->getPosition();
+		$feet ??= $player->getPosition();
 		$last = $this->last;
 		$grounded = $player->isOnGround();
 		$wasGrounded = $this->grounded;
@@ -193,7 +193,8 @@ final class MovementChecks{
 			$this->discardInput();
 			return null;
 		}
-		$state = $latency->getTransactions()->getConfirmed();
+		$queue = $latency->getTransactions();
+		$state = $queue->getConfirmed();
 		$mode = $state->getGameMode();
 		if(!$player->allowsMovementChecks() || $mode === GameMode::CREATIVE || $mode === GameMode::SPECTATOR ||
 			!$feet->getWorld()->isInLoadedTerrain($feet)){
@@ -266,7 +267,8 @@ final class MovementChecks{
 		$terrain = MovementTerrain::NORMAL;
 		$size = null;
 		$stable = ($this->phase !== null || $this->noSlow !== null) && $this->canCheckTerrain($player);
-		if($this->phase !== null){
+		//recordMotion already reset both checks, and they stay idle until motion expires
+		if($this->phase !== null && $this->motionTicks === 0){
 			if(!$stable || $horizontal === 0.0){
 				$this->phase->reset();
 			}else{
@@ -300,13 +302,13 @@ final class MovementChecks{
 		$speed = false;
 		$noSlow = false;
 		if($item !== null && ($terrain !== MovementTerrain::NORMAL || $size === null || $latency->getReachWindowNs($nowNs) === null ||
-			$latency->getTransactions()->hasUnsettledPlayerState() ||
-			MovementTerrain::hasUnsettledFloor($feet, $size, $latency->getTransactions(), $nowNs) ||
+			$queue->hasUnsettledPlayerState() ||
+			MovementTerrain::hasUnsettledFloor($feet, $size, $queue, $nowNs) ||
 			MovementTerrain::inspect($last, $size) !== MovementTerrain::NORMAL ||
-			MovementTerrain::hasUnsettledFloor($last, $size, $latency->getTransactions(), $nowNs))){
+			MovementTerrain::hasUnsettledFloor($last, $size, $queue, $nowNs))){
 			$item = null;
 		}
-		if($item === null){
+		if($item === null && $this->motionTicks === 0){
 			$this->noSlow?->reset();
 		}
 		//the landing segment still includes air travel. allow two more inputs for momentum
@@ -373,7 +375,6 @@ final class MovementChecks{
 				if(!$inspect){
 					$terrain = MovementTerrain::inspect($feet, $size);
 				}
-				$queue = $latency->getTransactions();
 				if($terrain > MovementTerrain::SLIPPERY || MovementTerrain::hasSupport($feet, $size) ||
 					MovementTerrain::hasUnsettledFloor($feet, $size, $queue, $nowNs) ||
 					($pending && (MovementTerrain::inspect($last, $size) > MovementTerrain::SLIPPERY ||

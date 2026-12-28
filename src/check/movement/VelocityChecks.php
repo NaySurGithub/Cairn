@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace cairn\check\movement;
 
 use cairn\movement\MovementTerrain;
+use cairn\movement\velocity\VelocityFrame;
 use cairn\movement\velocity\VelocityMeasurement;
-use cairn\movement\velocity\VelocitySample;
 use cairn\network\LatencyTracker;
 use cairn\network\TransactionQueue;
 use cairn\state\Attribute;
@@ -35,7 +35,7 @@ final class VelocityChecks{
 	private int $motionSentNs = 0;
 	/** @var array<int, array{Vector3, int}> send time => [motion, input sequence] */
 	private array $pending = [];
-	/** @var array<int, VelocitySample> */
+	/** @var array<int, VelocityFrame> */
 	private array $samples = [];
 	private ?Vector3 $motion = null;
 	private int $start = 0;
@@ -121,7 +121,7 @@ final class VelocityChecks{
 	}
 
 	/** @return array<string, string> */
-	public function recordInput(PlayerView $player, Input $packet, LatencyTracker $latency, int $sequence, int $nowNs) : array{
+	public function recordInput(PlayerView $player, Input $packet, LatencyTracker $latency, int $sequence, int $nowNs, ?Position $feet = null) : array{
 		$oldest = array_key_first($this->pending);
 		if(($oldest !== null && $nowNs - $oldest >= LatencyTracker::TIMEOUT_NS) ||
 			!$player->isAlive() || $player->isCreative() || $player->isFlying() || $player->getAllowFlight() ||
@@ -130,7 +130,7 @@ final class VelocityChecks{
 			$this->discard();
 			return [];
 		}
-		$feet = $player->getPosition();
+		$feet ??= $player->getPosition();
 		$from = $this->from;
 		if($from !== null && $this->reported !== null){
 			$elapsed = $nowNs - $this->lastInputNs;
@@ -159,7 +159,7 @@ final class VelocityChecks{
 					$dz = $rz;
 				}
 			}
-			$this->samples[$this->lastSequence] = new VelocitySample($from, new Vector3($dx, $dy, $dz), $raw, $this->grounded, $this->steering, $this->jumping);
+			$this->samples[$this->lastSequence] = new VelocityFrame($from, $dx, $dy, $dz, $raw, $this->grounded, $this->steering, $this->jumping);
 			unset($this->samples[$this->lastSequence - self::HISTORY]);
 		}
 		$this->from = $feet;
@@ -224,7 +224,7 @@ final class VelocityChecks{
 		if($this->horizontal !== null && $horizontal > $xzError + 0.01){
 			if($this->horizontal->record($horizontal, $travel[0], $xzError + $control, $nowNs)){
 				$result[VelocityAxisCheck::HORIZONTAL] = $this->horizontal->getMeasurement();
-			}elseif($control === 0.0 && abs($travel[0] - $horizontal) <= $xzError && abs($sample->delta->y - $motion->y) <= $yError){
+			}elseif($control === 0.0 && abs($travel[0] - $horizontal) <= $xzError && abs($sample->dy - $motion->y) <= $yError){
 				$stop = $this->findHorizontalStop($index, $travel, $xzError, $size, $queue, $nowNs);
 				if($stop !== null){
 					$result[VelocityAxisCheck::HORIZONTAL] = sprintf("XZ %.4f to %.4f at tick +%d", $travel[$stop - 1], $travel[$stop], $stop);
@@ -232,10 +232,10 @@ final class VelocityChecks{
 			}
 		}
 		if($this->vertical !== null && $motion->y > $yError + 0.01 &&
-			$this->vertical->record($motion->y, $sample->delta->y, $yError, $nowNs)){
+			$this->vertical->record($motion->y, $sample->dy, $yError, $nowNs)){
 			$result[VelocityAxisCheck::VERTICAL] = $this->vertical->getMeasurement();
 		}
-		$this->lastMeasurement = new VelocityMeasurement($this->motionSentNs, $travel, $sample->delta->y, $result);
+		$this->lastMeasurement = new VelocityMeasurement($this->motionSentNs, $travel, $sample->dy, $result);
 		return $result;
 	}
 
@@ -246,25 +246,25 @@ final class VelocityChecks{
 	/** @param list<float> $travel */
 	private function findHorizontalStop(int $index, array $travel, float $error, Size $size, TransactionQueue $queue, int $nowNs) : ?int{
 		$previous = $this->samples[$index];
-		if($previous->jumping || $previous->delta->y < 0.1 || $error > 0.005){
+		if($previous->jumping || $previous->dy < 0.1 || $error > 0.005){
 			return null;
 		}
 		//require two stationary inputs while the vertical arc continues uninterrupted
 		for($i = 1; isset($travel[$i + 1]); ++$i){
 			$step = $this->samples[$index + $i];
-			$dy = ($previous->delta->y - 0.08) * 0.98;
+			$dy = ($previous->dy - 0.08) * 0.98;
 			if($step->grounded || $step->steering || $step->jumping || $dy <= 0.0 ||
-				abs($step->delta->y - $dy) > 0.01 || $travel[$i - 1] < 0.1){
+				abs($step->dy - $dy) > 0.01 || $travel[$i - 1] < 0.1){
 				return null;
 			}
 			if($travel[$i] <= $error && $travel[$i + 1] <= $error){
 				$next = $this->samples[$index + $i + 1];
 				if($next->grounded || $next->steering || $next->jumping ||
-					abs($next->delta->y - ($dy - 0.08) * 0.98) > 0.01){
+					abs($next->dy - ($dy - 0.08) * 0.98) > 0.01){
 					return null;
 				}
 				//include the space the player would have crossed without ground friction
-				$path = new Vector3($previous->delta->x * 0.91, $dy, $previous->delta->z * 0.91);
+				$path = new Vector3($previous->dx * 0.91, $dy, $previous->dz * 0.91);
 				return $step->isClear($path, $size, $queue, $nowNs) && MovementTerrain::inspect($next->from, $size) === MovementTerrain::NORMAL ? $i : null;
 			}
 			$previous = $step;
@@ -278,7 +278,7 @@ final class VelocityChecks{
 		//a late reply can put the entire launch before the usual window
 		for($i = $this->start + 1; $i < $first; ++$i){
 			$early = $this->samples[$i] ?? null;
-			if($early !== null && $early->delta->y > 0.0 && abs($early->delta->y - $motion->y) < 0.002){
+			if($early !== null && $early->dy > 0.0 && abs($early->dy - $motion->y) < 0.002){
 				return null;
 			}
 		}
@@ -294,13 +294,13 @@ final class VelocityChecks{
 			if($step === null || $next === null){
 				return null;
 			}
-			$dy = $step->delta->y;
+			$dy = $step->dy;
 			$previous = $this->samples[$i - 1] ?? null;
 			if($step->grounded && ($step->jumping || abs($dy - $jump) < 0.002)){
 				return null;
 			}
-			if($dy > 0.005 && ($previous === null || $dy > ($previous->delta->y - 0.08) * 0.98 + 0.01)){
-				if(abs($next->delta->y - ($dy - 0.08) * 0.98) > 0.01 || $launch !== null){
+			if($dy > 0.005 && ($previous === null || $dy > ($previous->dy - 0.08) * 0.98 + 0.01)){
+				if(abs($next->dy - ($dy - 0.08) * 0.98) > 0.01 || $launch !== null){
 					return null;
 				}
 				$launch = $i;
@@ -324,7 +324,7 @@ final class VelocityChecks{
 			return $launch;
 		}
 		//no new vertical arc. do not count a launch clipped by the end of the window as missing
-		if($this->samples[$end + 1]->delta->y > 0.005){
+		if($this->samples[$end + 1]->dy > 0.005){
 			return null;
 		}
 		if($peakIndex !== null && $peak > $horizontal && !$this->samples[$peakIndex]->steering &&

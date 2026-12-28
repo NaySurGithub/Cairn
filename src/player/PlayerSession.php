@@ -211,6 +211,10 @@ final class PlayerSession{
 		return $this->velocityChecks;
 	}
 
+	public function getActiveVelocityChecks() : ?VelocityChecks{
+		return $this->velocityChecks?->isTracking() ? $this->velocityChecks : null;
+	}
+
 	public function getVelocity() : VelocityTracker{
 		return $this->velocity;
 	}

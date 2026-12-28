@@ -45,6 +45,8 @@ final class InputProcessor{
 		$cancel = ($failed && $this->violations->handle($player, $session, InputRateCheck::NAME, $config->inputRate, $nowNs)) ||
 			$session->shouldCancelInput($nowNs);
 
+		$velocity = $velocityKnown ? $session->getActiveVelocityChecks() : null;
+		$feet = null;
 		if($movement !== null && ($movementKnown || $phaseOnly)){
 			if($cancel){
 				$movement->discardInput();
@@ -52,8 +54,13 @@ final class InputProcessor{
 				if($profile){
 					$startNs = hrtime(true);
 				}
-				$check = $movement->recordInput($player, $latency, $sequence, $nowNs, $usingItemKnown, $movementKnown);
+				if($velocity !== null){
+					$feet = $player->getPosition();
+				}
+				$check = $movement->recordInput($player, $latency, $sequence, $nowNs, $usingItemKnown, $movementKnown, $feet);
 				if($check !== null){
+					//handling a violation may teleport the player or replace the session's checks
+					$feet = null;
 					$rules = match($check){
 						SpeedCheck::NAME => $config->speed,
 						AirJumpCheck::NAME => $config->airJump,
@@ -65,6 +72,7 @@ final class InputProcessor{
 					if($this->violations->handle($player, $session, $check, $rules, $nowNs, $movement->getMeasurement($check)) && $cancelMovement){
 						$cancel = true;
 					}
+					$velocity = $velocityKnown ? $session->getActiveVelocityChecks() : null;
 				}
 				if($profile){
 					$this->profiler->record("movement-checks", hrtime(true) - $startNs);
@@ -72,14 +80,14 @@ final class InputProcessor{
 			}
 		}
 
-		if($velocityKnown && ($velocity = $session->getVelocityChecks()) !== null && $velocity->isTracking()){
+		if($velocity !== null){
 			if($cancel){
 				$velocity->discard();
 			}else{
 				if($profile){
 					$startNs = hrtime(true);
 				}
-				foreach($velocity->recordInput($player, $input, $latency, $sequence, $nowNs) as $name => $detail){
+				foreach($velocity->recordInput($player, $input, $latency, $sequence, $nowNs, $feet) as $name => $detail){
 					$rules = $name === VelocityAxisCheck::HORIZONTAL ? $config->velocityA : $config->velocityB;
 					if($this->violations->handle($player, $session, $name, $rules, $nowNs, $detail) && $cancelMovement){
 						$cancel = true;

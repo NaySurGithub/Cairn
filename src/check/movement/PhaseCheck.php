@@ -11,6 +11,7 @@ use cairn\state\Size;
 use pocketmine\math\AxisAlignedBB;
 use function abs;
 use function floor;
+use function is_finite;
 use function max;
 use function min;
 use function sprintf;
@@ -36,13 +37,14 @@ final class PhaseCheck{
 		$start = $this->start;
 		$last = $this->last;
 		$this->start = $this->last = null;
-		if($from->world !== $to->world || !$from->isValid() || !$to->isValid() ||
+		if($from->world !== $to->world || !$to->isValid() ||
+			!is_finite($from->x) || !is_finite($from->y) || !is_finite($from->z) ||
 			max(abs($to->x), abs($to->z)) > 1_000_000.0 || abs($to->y) > 32_768.0 ||
 			abs($to->y - $from->y) > self::STEP || ($from->x == $to->x && $from->z == $to->z)){
 			return false;
 		}
 		//combine short, straight inputs so a gradual entry still starts outside the wall
-		if($start !== null && $last !== null && $start->world === $from->world && $last->equals($from) &&
+		if($start !== null && $last !== null && $start->world === $from->world && ($last === $from || $last->equals($from)) &&
 			$nowNs - $this->startNs <= 250_000_000 && abs($to->y - $start->y) <= self::STEP &&
 			($from->x - $start->x) * ($to->x - $from->x) >= 0.0 &&
 			($from->z - $start->z) * ($to->z - $from->z) >= 0.0){
@@ -50,8 +52,10 @@ final class PhaseCheck{
 		}else{
 			$this->startNs = $nowNs;
 		}
-		$dx = abs($to->x - $from->x);
-		$dz = abs($to->z - $from->z);
+		$moveX = $to->x - $from->x;
+		$moveZ = $to->z - $from->z;
+		$dx = abs($moveX);
+		$dz = abs($moveZ);
 		if($dx * $dx + $dz * $dz > 25.0){
 			return false;
 		}
@@ -75,9 +79,13 @@ final class PhaseCheck{
 			return false;
 		}
 		$world = $from->getWorld();
+		$leftmost = min($from->x, $to->x);
+		$rightmost = max($from->x, $to->x);
+		$nearest = min($from->z, $to->z);
+		$farthest = max($from->z, $to->z);
 		$sweep = new AxisAlignedBB(
-			min($from->x, $to->x) - $radius, $bottom, min($from->z, $to->z) - $radius,
-			max($from->x, $to->x) + $radius, $top, max($from->z, $to->z) + $radius
+			$leftmost - $radius, $bottom, $nearest - $radius,
+			$rightmost + $radius, $top, $farthest + $radius
 		);
 		$minX = (int) floor($sweep->minX) >> 4;
 		$maxX = (int) floor($sweep->maxX) >> 4;
@@ -111,8 +119,7 @@ final class PhaseCheck{
 			$right = $box->maxX + $core;
 			$near = $box->minZ - $core;
 			$far = $box->maxZ + $core;
-			if(max($from->x, $to->x) <= $left || min($from->x, $to->x) >= $right ||
-				max($from->z, $to->z) <= $near || min($from->z, $to->z) >= $far){
+			if($rightmost <= $left || $leftmost >= $right || $farthest <= $near || $nearest >= $far){
 				continue;
 			}
 			//the two possible detours may be blocked by unrelated boxes off the actual path
@@ -120,10 +127,10 @@ final class PhaseCheck{
 				if($dx == 0.0 || $dz == 0.0){
 					$crossed = true;
 				}else{
-					$x1 = ($left - $from->x) / ($to->x - $from->x);
-					$x2 = ($right - $from->x) / ($to->x - $from->x);
-					$z1 = ($near - $from->z) / ($to->z - $from->z);
-					$z2 = ($far - $from->z) / ($to->z - $from->z);
+					$x1 = ($left - $from->x) / $moveX;
+					$x2 = ($right - $from->x) / $moveX;
+					$z1 = ($near - $from->z) / $moveZ;
+					$z2 = ($far - $from->z) / $moveZ;
 					$crossed = max(min($x1, $x2), min($z1, $z2)) < min(max($x1, $x2), max($z1, $z2));
 				}
 			}
