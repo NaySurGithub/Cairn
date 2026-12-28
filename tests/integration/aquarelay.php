@@ -24,6 +24,7 @@ use aquarelay\utils\MainLogger;
 use cairn\platform\aquarelay\PacketReader;
 use cairn\platform\aquarelay\RelayListener;
 use cairn\platform\bedrock\InputPacket;
+use cairn\state\EffectIds;
 use pocketmine\math\Vector2;
 use pocketmine\math\Vector3;
 use pocketmine\network\mcpe\protocol\AddActorPacket;
@@ -31,9 +32,11 @@ use pocketmine\network\mcpe\protocol\ClientboundPacket;
 use pocketmine\network\mcpe\protocol\DataPacket;
 use pocketmine\network\mcpe\protocol\LevelChunkPacket;
 use pocketmine\network\mcpe\protocol\MobArmorEquipmentPacket;
+use pocketmine\network\mcpe\protocol\MobEffectPacket;
 use pocketmine\network\mcpe\protocol\MoveActorAbsolutePacket;
 use pocketmine\network\mcpe\protocol\NetworkChunkPublisherUpdatePacket;
 use pocketmine\network\mcpe\protocol\NetworkStackLatencyPacket;
+use pocketmine\network\mcpe\protocol\PlayerActionPacket;
 use pocketmine\network\mcpe\protocol\PlayerAuthInputPacket;
 use pocketmine\network\mcpe\protocol\ProtocolInfo;
 use pocketmine\network\mcpe\protocol\RemoveActorPacket;
@@ -57,7 +60,9 @@ use pocketmine\network\mcpe\protocol\types\InteractionMode;
 use pocketmine\network\mcpe\protocol\types\inventory\ItemStack;
 use pocketmine\network\mcpe\protocol\types\inventory\ItemStackWrapper;
 use pocketmine\network\mcpe\protocol\types\LevelSettings;
+use pocketmine\network\mcpe\protocol\types\PlayerAction;
 use pocketmine\network\mcpe\protocol\types\PlayerAuthInputFlags;
+use pocketmine\network\mcpe\protocol\types\PlayerBlockAction;
 use pocketmine\network\mcpe\protocol\types\PlayerPermissions;
 use pocketmine\network\mcpe\protocol\types\PlayMode;
 use pocketmine\network\mcpe\protocol\types\SpawnSettings;
@@ -174,13 +179,14 @@ function downstream(FixturePlayer $player, DataPacket $packet, ?BackendServer $b
 	$event->call();
 }
 
-function input(int $tick, float $y, bool $collision = false, float $x = 3.5) : PlayerAuthInputPacket{
+/** @param list<PlayerBlockAction>|null $actions */
+function input(int $tick, float $y, bool $collision = false, float $x = 3.5, ?array $actions = null) : PlayerAuthInputPacket{
 	$flags = new BitSet(PlayerAuthInputFlags::NUMBER_OF_FLAGS);
 	$flags->set(PlayerAuthInputFlags::VERTICAL_COLLISION, $collision);
 	return PlayerAuthInputPacket::create(
 		new Vector3($x, $y + 1.62, 3.5), 0.0, $tick * 0.1, 0.0, 0.0, 0.0,
 		$flags, InputMode::MOUSE_KEYBOARD, PlayMode::NORMAL, InteractionMode::CROSSHAIR, null,
-		new Vector2(0, 0), $tick, new Vector3(0, 0, 0), null, null, null, null, 0.0, 0.0,
+		new Vector2(0, 0), $tick, new Vector3(0, 0, 0), null, null, $actions, null, 0.0, 0.0,
 		new Vector3(0, 0, 1), new Vector2(0, 0)
 	);
 }
@@ -382,6 +388,50 @@ function verifyMoveBroadcast(RelayListener $listener, BackendServer $backend) : 
 	(new PlayerQuitEvent($viewer))->call();
 }
 
+function verifyMining(RelayListener $listener, BackendServer $backend) : void{
+	$player = new FixturePlayer("mining", $backend, 81);
+	start($player);
+	terrain($player, floor: 3);
+	metadata($player);
+	downstream($player, MobEffectPacket::add(81, false, EffectIds::SPEED, 0, true, 600, 0, false));
+	$listener->tick(hrtime(true) - 2_000_000_000);
+	$id = $player->connection->probeId ?? throw new RuntimeException("Missing mining probe");
+	$session = $listener->getSession($player) ?? throw new RuntimeException("No mining session");
+	$pos = new BlockPosition(3, 63, 3);
+	$start = new PlayerBlockAction(PlayerAction::START_BREAK, $pos, 1);
+	$finish = new PlayerBlockAction(PlayerAction::PREDICT_DESTROY_BLOCK, $pos, 1);
+	$next = new PlayerBlockAction(PlayerAction::PREDICT_DESTROY_BLOCK, new BlockPosition(4, 63, 3), 1);
+	ensure(!upstream($player, input(1, 64, actions: [$start, $finish])), "Unconfirmed terrain counted");
+	ensure(upstream($player, NetworkStackLatencyPacket::response($id * 1000)), "Mining ACK forwarded");
+	usleep(210_000);
+	ensure(upstream($player, input(2, 64, actions: [$start, $finish])), "Immediate hard block prediction forwarded");
+	ensure(!upstream($player, input(3, 64, actions: [$start])), "Mining start blocked");
+	for($tick = 4; $tick <= 13; ++$tick){
+		ensure(!upstream($player, input($tick, 64)), "Normal input blocked during mining");
+	}
+	ensure(!upstream($player, input(14, 64, actions: [$finish])), "Batched legal mining blocked");
+	ensure(upstream($player, input(15, 64, actions: [$finish, $next])), "Impossible multi-block input forwarded");
+	ensure(!upstream($player, PlayerActionPacket::create(81, PlayerAction::START_BREAK, $pos, $pos, 1)), "Standalone start blocked");
+	ensure(upstream($player, PlayerActionPacket::create(81, PlayerAction::PREDICT_DESTROY_BLOCK, $pos, $pos, 1)), "Standalone hard block prediction forwarded");
+	terrain($player);
+	ensure(!upstream($player, input(16, 64, actions: [$start, $finish])), "Changing terrain counted");
+	$listener->tick();
+	$id = $player->connection->probeId ?? throw new RuntimeException("Missing replacement terrain probe");
+	ensure(upstream($player, NetworkStackLatencyPacket::response($id * 1000)), "Replacement terrain ACK forwarded");
+	usleep(210_000);
+	ensure(!upstream($player, input(17, 64, actions: [$start, $finish])), "Unconfigured solid block counted");
+	terrain($player, floor: 3);
+	downstream($player, MobEffectPacket::add(81, false, EffectIds::HASTE, 2, true, 600, 0, false));
+	$listener->tick();
+	$id = $player->connection->probeId ?? throw new RuntimeException("Missing haste probe");
+	ensure(upstream($player, NetworkStackLatencyPacket::response($id * 1000)), "Haste ACK forwarded");
+	usleep(210_000);
+	ensure(!upstream($player, input(18, 64, actions: [$start, $finish])), "Haste counted");
+	ensure(($session->core->getLevels(hrtime(true))["nuker-a"] ?? 0) === 3, "Wrong Nuker count");
+	(new PlayerQuitEvent($player))->call();
+	echo "Nuker A on confirmed terrain with batched inputs passed.\n";
+}
+
 function liquidWalk(RelayListener $listener, BackendServer $backend) : void{
 	$player = new FixturePlayer("liquid", $backend, 63);
 	start($player);
@@ -495,7 +545,7 @@ function benchmark(RelayListener $listener, BackendServer $backend, bool $profil
 $root = dirname(__DIR__, 2);
 $data = sys_get_temp_dir() . "/cairn-integration-" . bin2hex(random_bytes(6)) . "/";
 mkdir($data . "data/Cairn", 0755, true);
-file_put_contents($data . "data/Cairn/palettes.yml", "fixture:\n  protocol: " . ProtocolInfo::CURRENT_PROTOCOL . "\n  hashed: false\n  blocks:\n    0: air\n    1: solid\n    2: liquid\n");
+file_put_contents($data . "data/Cairn/palettes.yml", "fixture:\n  protocol: " . ProtocolInfo::CURRENT_PROTOCOL . "\n  hashed: false\n  blocks:\n    0: air\n    1: solid\n    2: liquid\n    3: solid\n  minimum-break-ticks:\n    3: 10\n");
 $server = new class extends ProxyServer{
 	private FixtureLogger $testLogger;
 	private TaskScheduler $testScheduler;
@@ -525,6 +575,7 @@ if(in_array("--benchmark", $argv, true)){
 	verifyPacketReader();
 	integration($listener, $backend);
 	verifyMoveBroadcast($listener, $backend);
+	verifyMining($listener, $backend);
 	liquidWalk($listener, $backend);
 }
 $manager->disablePlugin($plugin);

@@ -53,6 +53,14 @@ checks:
     cancel: 0
     setback: 0
     kick: 0
+  nuker-a:
+    enabled: true
+    decay-interval: 60
+    alert: 1
+    # Cancel the first impossible break. Set to 0 for alerts only.
+    cancel: 1
+    setback: 0
+    kick: 0
   speed-a:
     enabled: true
     decay-interval: 60

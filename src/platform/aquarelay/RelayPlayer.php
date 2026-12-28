@@ -6,7 +6,9 @@ namespace cairn\platform\aquarelay;
 
 use aquarelay\player\Player;
 use cairn\network\AcknowledgedState;
+use cairn\network\LatencyTracker;
 use cairn\state\Attribute;
+use cairn\state\EffectIds;
 use cairn\state\GameMode;
 use cairn\state\Input;
 use cairn\state\PlayerView;
@@ -69,6 +71,24 @@ final class RelayPlayer implements PlayerView{
 		$support = $this->world->standingSupport($this->position, $this->size->getWidth());
 		$this->onGround = $support ?? false;
 		return $support;
+	}
+
+	public function canMeasureMining(LatencyTracker $latency, int $nowNs) : bool{
+		$mode = $this->state->getGameMode();
+		if($mode !== GameMode::SURVIVAL && $mode !== GameMode::ADVENTURE){
+			return false;
+		}
+		if(!$this->state->hasEffects()){
+			return true;
+		}
+		$effectNs = $nowNs - ($latency->getRttNs($nowNs) ?? 0) - $latency->getJitterAllowanceNs($nowNs);
+		return $this->state->getEffectAmplifier(EffectIds::HASTE, $effectNs) === null &&
+			$this->state->getEffectAmplifier(EffectIds::CONDUIT_POWER, $effectNs) === null;
+	}
+
+	public function minimumBreakTicks(int $x, int $y, int $z, int $nowNs) : ?int{
+		$this->world->beginInput($nowNs);
+		return $this->world->getBlockAt($x, $y, $z)?->minimumBreakTicks;
 	}
 
 	private function refreshState() : void{

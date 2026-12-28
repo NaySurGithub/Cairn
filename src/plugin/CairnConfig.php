@@ -32,6 +32,8 @@ final readonly class CairnConfig{
 		public CheckConfig $autoClicker,
 		public bool $reachEnabled,
 		public CheckConfig $reach,
+		public bool $nukerEnabled,
+		public CheckConfig $nuker,
 		public bool $speedEnabled,
 		public CheckConfig $speed,
 		public bool $flyEnabled,
@@ -69,14 +71,14 @@ final readonly class CairnConfig{
 		}
 		$checks = $data["checks"] ?? null;
 		if(!is_array($checks) || array_diff_key($checks, [
-			"input-rate" => true, "aim-assist" => true, "kill-aura-a" => true, "hitbox-a" => true, "auto-clicker-a" => true, "reach-a" => true,
+			"input-rate" => true, "aim-assist" => true, "kill-aura-a" => true, "hitbox-a" => true, "auto-clicker-a" => true, "reach-a" => true, "nuker-a" => true,
 			"speed-a" => true, "fly-a" => true, "air-jump-a" => true, "jesus-a" => true,
 			"no-fall-a" => true, "no-fall-b" => true,
 			"velocity-a" => true, "velocity-b" => true
 		]) !== []){
 			throw new \InvalidArgumentException("Invalid checks section");
 		}
-		//keep older configs in observation mode
+		//older configs default to observation unless the check explicitly opts into cancellation
 		$defaults = [
 			"enabled" => true, "decay-interval" => 60, "alert" => 1, "cancel" => 0, "setback" => 0, "kick" => 0
 		];
@@ -86,6 +88,7 @@ final readonly class CairnConfig{
 		$hitbox = self::section($checks, "hitbox-a", $defaults);
 		$autoClicker = self::section($checks, "auto-clicker-a", $defaults);
 		$reach = self::section($checks, "reach-a", $defaults);
+		$nuker = self::section($checks, "nuker-a", ["cancel" => 1] + $defaults);
 		$speed = self::section($checks, "speed-a", $defaults);
 		$fly = self::section($checks, "fly-a", $defaults);
 		$airJump = self::section($checks, "air-jump-a", $defaults);
@@ -113,6 +116,8 @@ final readonly class CairnConfig{
 			self::check($autoClicker, "auto-clicker-a"),
 			$reach["enabled"],
 			self::check($reach, "reach-a"),
+			$nuker["enabled"],
+			self::check($nuker, "nuker-a"),
 			$speed["enabled"],
 			self::check($speed, "speed-a"),
 			$fly["enabled"],

@@ -45,7 +45,7 @@ final class Cairn extends PluginBase{
 		$manager->registerEvents(new PlayerListener($sessions, $profiler), $this);
 		$manager->registerEvents(new PacketListener($sessions, $violations, $profiler), $this);
 		$manager->registerEvents(new CombatListener($sessions, $violations, $profiler, $this->getLogger()), $this);
-		$manager->registerEvents(new BlockListener($sessions, $profiler), $this);
+		$manager->registerEvents(new BlockListener($sessions, $profiler, $violations), $this);
 		foreach($this->getServer()->getOnlinePlayers() as $player){
 			$sessions->add($player);
 		}

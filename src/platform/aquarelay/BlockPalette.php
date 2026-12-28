@@ -16,7 +16,8 @@ final readonly class BlockPalette{
 	private function __construct(
 		public int $protocol,
 		public bool $hashed,
-		private array $blocks
+		private array $blocks,
+		public bool $hasBreakLimits
 	){}
 
 	/** @param mixed[] $data */
@@ -43,7 +44,22 @@ final readonly class BlockPalette{
 			}
 			$blocks[$id & 0xffffffff] = $types[$type];
 		}
-		return new self($protocol, $hashed, $blocks);
+		$limits = $data["minimum-break-ticks"] ?? [];
+		if(!is_array($limits)){
+			throw new InvalidArgumentException("Invalid minimum-break-ticks mapping");
+		}
+		foreach($limits as $id => $ticks){
+			if(!is_int($id) || $id > 0xffffffff || $id < -0x80000000 || !is_int($ticks) || $ticks < 1){
+				throw new InvalidArgumentException("Expected a runtime ID and a positive minimum break time in ticks");
+			}
+			$id &= 0xffffffff;
+			$block = $blocks[$id] ?? null;
+			if($block === null || !$block->solid || $block->minimumBreakTicks !== null){
+				throw new InvalidArgumentException("Expected one break limit per known solid runtime ID");
+			}
+			$blocks[$id] = new BlockState($block->terrain, $block->solid, $block->hazard, $block->fallExempt, minimumBreakTicks: $ticks);
+		}
+		return new self($protocol, $hashed, $blocks, $limits !== []);
 	}
 
 	public function get(int $runtimeId) : ?BlockState{

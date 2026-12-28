@@ -14,6 +14,7 @@ use cairn\check\movement\NoFallCheck;
 use cairn\check\movement\NoFallMotionCheck;
 use cairn\check\movement\VelocityChecks;
 use cairn\check\network\InputRateCheck;
+use cairn\check\world\NukerCheck;
 use cairn\movement\FallObservation;
 use cairn\movement\MovementHistory;
 use cairn\movement\PositionHistory;
@@ -38,6 +39,7 @@ final class PlayerSession{
 	private ?FallObservation $fall = null;
 	private ?InputRateCheck $inputRate;
 	private ?ReachCheck $reach;
+	private ?NukerCheck $nuker;
 	private ?KillAuraCheck $killAura;
 	private ?HitboxCheck $hitbox;
 	private ?AutoClickerCheck $autoClicker;
@@ -100,6 +102,10 @@ final class PlayerSession{
 
 	public function getMovementChecks() : ?MovementChecks{
 		return $this->movementChecks;
+	}
+
+	public function getNuker() : ?NukerCheck{
+		return $this->nuker;
 	}
 
 	public function getReach() : ?ReachCheck{
@@ -258,6 +264,7 @@ final class PlayerSession{
 			new MovementChecks($config->speedEnabled, $config->flyEnabled, $config->airJumpEnabled, $config->jesusEnabled) : null;
 		$this->attackTarget = null;
 		$this->autoClicker = $config->autoClickerEnabled ? new AutoClickerCheck() : null;
+		$this->nuker = $config->nukerEnabled ? new NukerCheck() : null;
 		$this->reach = $config->reachEnabled ? new ReachCheck() : null;
 		$this->setCameraAssist($this->cameraAssist);
 		$this->inputRate = $config->inputRateEnabled ? new InputRateCheck($config->maxInputsPerSecond) : null;
@@ -269,6 +276,7 @@ final class PlayerSession{
 			$this->getTransactions()->reset($respawn || $position->world !== $this->position->world);
 		}
 		$this->resetCombat();
+		$this->nuker?->reset();
 		$this->fall?->reset();
 		$this->movementChecks?->reset();
 		$this->velocityChecks?->discard();

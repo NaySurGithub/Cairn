@@ -17,6 +17,7 @@ use cairn\check\movement\NoFallMotionCheck;
 use cairn\check\movement\SpeedCheck;
 use cairn\check\movement\VelocityAxisCheck;
 use cairn\check\network\InputRateCheck;
+use cairn\check\world\NukerCheck;
 use pocketmine\command\CommandSender;
 use pocketmine\player\Player;
 use pocketmine\utils\TextFormat as F;
@@ -58,6 +59,7 @@ final class Chat{
 			AutoClickerCheck::NAME => F::MATERIAL_EMERALD . "AutoClicker A",
 			ReachCheck::NAME => F::RED . "Reach A",
 			AimAssistCheck::NAME => F::LIGHT_PURPLE . "Aim Assist",
+			NukerCheck::NAME => F::MATERIAL_COPPER . "Nuker A",
 			SpeedCheck::NAME => F::GOLD . "Speed A",
 			FlyCheck::NAME => F::AQUA . "Fly A",
 			AirJumpCheck::NAME => F::GREEN . "AirJump A",

@@ -1,6 +1,6 @@
 # Cairn documentation
 
-[Overview](README.md) · [Administration](#administration) · [Network](#network) · [Combat](#combat) · [Movement](#movement) · [Setbacks](#setbacks) · [Contributing](#contributing) · [Benchmarks](#benchmarks)
+[Overview](README.md) · [Administration](#administration) · [Network](#network) · [Combat](#combat) · [Block breaking](#block-breaking) · [Movement](#movement) · [Setbacks](#setbacks) · [Contributing](#contributing) · [Benchmarks](#benchmarks)
 
 ## Installation
 
@@ -28,12 +28,13 @@ php -d phar.readonly=0 scripts/build.php aquarelay
 | --- | --- | --- |
 | Input rate | Inputs from the network session | Inputs forwarded by the proxy |
 | Reach, Hitbox, KillAura, AutoClicker, Aim Assist | Player inputs, confirmed target state, server melee events | Attack transactions with a known player pose and a confirmed target. Coverage depends on actor metadata and standard camera behavior. |
+| Nuker A | Packet targets matched to break events, block hardness and held tool | Confirmed blocks with explicit minimum break times in the backend palette |
 | Speed, Fly, AirJump, Jesus | Applied movement and server collision | Ordered client positions, confirmed player attributes and independently checked terrain from a configured backend palette |
 | NoFall A and B | Applied positions, collision and correlated fall damage when available | Ordered client positions, confirmed ordinary terrain and confirmed player state. Fall damage is unavailable. Equipment coverage currently requires confirmed empty boots. |
 | Velocity A and B | Observed hit and its acknowledged motion | Motion provides an exemption. Measuring a response requires the hit cause and applied movement samples, which the proxy cannot establish from its packet events. |
 
-AquaRelay can cancel checks on attack transactions and sustained input-rate
-violations when configured. It logs or escalates verified movement violations
+AquaRelay can cancel attack transactions, impossible breaks and sustained
+input-rate violations when configured. It logs or escalates verified movement violations
 using the configured alert and kick thresholds. Positional setbacks require
 authority over the backend player, so they are available on Altay. Server
 corrections observed at the proxy reset measurement windows. Old acknowledgements
@@ -62,6 +63,12 @@ as Cairn's locked development dependency, generate a conservative starter
 palette with `php scripts/altay-palette.php lobby > palettes.yml`.
 This requires Cairn's development dependencies and `ext-encoding`.
 Use a palette from the actual backend when its block registry differs.
+
+For Nuker A, add an optional `minimum-break-ticks` map alongside `blocks`.
+Map each solid runtime ID to the fewest ticks required with the fastest
+permitted tool and enchantments on that backend. Omit blocks with instant
+breaks, plugin overrides or uncertain timings. The proxy skips unmapped
+breaks. Cancelling an input drops every action in that packet.
 
 The proxy reads uncached version 8 and 9 network subchunks and later block
 updates. It waits for the covering latency reply. Unmapped blocks, partial
@@ -220,6 +227,25 @@ a fixed view do not count as corrections. Controller inputs are checked
 for repeated abrupt stops on target. A single unusual turn never triggers
 an alert. Use `/cairn info <player>` to see the input mode, estimated step
 and hit counters. Keep automatic actions disabled while reviewing real play.
+
+## Block breaking
+
+### Nuker A
+
+`nuker-a` compares a predicted break with the start on that block or the
+previous prediction on a different block. It uses the longer of client ticks
+and elapsed time, with two ticks of tolerance. Several breaks arriving in
+one server tick are not enough to trigger it. A first prediction without
+a matching start passes. Automation that follows legal timings can also pass.
+
+Altay cancels the matching break event before the block changes. It assumes
+the best tool speed including Efficiency and ignores mining penalties.
+Creative mode, Haste, Conduit Power, instant breaks allowed by plugins
+and unrelated server breaks are exempt. AquaRelay needs a verified
+`minimum-break-ticks` entry for the block and cannot see backend events.
+
+Cancellation starts at the first violation, including on upgrades without
+a `nuker-a` section. Set `checks.nuker-a.cancel` to `0` for alerts only.
 
 ## Movement
 

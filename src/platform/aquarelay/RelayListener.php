@@ -13,7 +13,9 @@ use aquarelay\event\EventHandler;
 use aquarelay\event\EventPriority;
 use aquarelay\event\Listener;
 use aquarelay\player\Player;
+use cairn\check\world\NukerCheck;
 use cairn\network\LatencyTracker;
+use cairn\platform\bedrock\BlockActions;
 use cairn\platform\bedrock\InputPacket;
 use cairn\platform\bedrock\TransactionRecorder;
 use cairn\player\CombatProcessor;
@@ -28,6 +30,7 @@ use pocketmine\network\mcpe\protocol\CameraAimAssistPacket;
 use pocketmine\network\mcpe\protocol\CameraInstructionPacket;
 use pocketmine\network\mcpe\protocol\ChangeDimensionPacket;
 use pocketmine\network\mcpe\protocol\ClientboundPacket;
+use pocketmine\network\mcpe\protocol\DataPacket;
 use pocketmine\network\mcpe\protocol\InventoryContentPacket;
 use pocketmine\network\mcpe\protocol\InventorySlotPacket;
 use pocketmine\network\mcpe\protocol\InventoryTransactionPacket;
@@ -37,6 +40,7 @@ use pocketmine\network\mcpe\protocol\MoveActorAbsolutePacket;
 use pocketmine\network\mcpe\protocol\MovePlayerPacket;
 use pocketmine\network\mcpe\protocol\NetworkChunkPublisherUpdatePacket;
 use pocketmine\network\mcpe\protocol\NetworkStackLatencyPacket;
+use pocketmine\network\mcpe\protocol\PlayerActionPacket;
 use pocketmine\network\mcpe\protocol\PlayerAuthInputPacket;
 use pocketmine\network\mcpe\protocol\ProtocolInfo;
 use pocketmine\network\mcpe\protocol\RemoveActorPacket;
@@ -52,6 +56,7 @@ use pocketmine\network\mcpe\protocol\types\entity\FloatMetadataProperty;
 use pocketmine\network\mcpe\protocol\types\entity\LongMetadataProperty;
 use pocketmine\network\mcpe\protocol\types\inventory\ContainerIds;
 use pocketmine\network\mcpe\protocol\types\inventory\UseItemOnEntityTransactionData;
+use pocketmine\network\mcpe\protocol\types\inventory\UseItemTransactionData;
 use pocketmine\network\mcpe\protocol\types\PlayerAuthInputFlags;
 use pocketmine\network\mcpe\protocol\UpdateAbilitiesPacket;
 use pocketmine\network\mcpe\protocol\UpdateAttributesPacket;
@@ -67,6 +72,7 @@ final class RelayListener implements Listener{
 	private WeakMap $sessions;
 	/** @var WeakMap<Player, array<int, int>> */
 	private WeakMap $retiredProbes;
+	private ViolationPolicy $violations;
 	private InputProcessor $inputs;
 	private CombatProcessor $combat;
 	private TransactionRecorder $transactions;
@@ -86,7 +92,7 @@ final class RelayListener implements Listener{
 	){
 		$this->sessions = new WeakMap();
 		$this->retiredProbes = new WeakMap();
-		$violations = new ViolationPolicy(
+		$this->violations = new ViolationPolicy(
 			fn() : CairnConfig => $this->config,
 			function(string $player, string $check, int $level, string $detail) : void{
 				$message = "$player failed $check (VL $level)";
@@ -102,8 +108,8 @@ final class RelayListener implements Listener{
 			},
 			$logger->debug(...)
 		);
-		$this->inputs = new InputProcessor($violations, $profiler);
-		$this->combat = new CombatProcessor($violations, $profiler, $logger->debug(...));
+		$this->inputs = new InputProcessor($this->violations, $profiler);
+		$this->combat = new CombatProcessor($this->violations, $profiler, $logger->debug(...));
 		$this->transactions = new TransactionRecorder(self::playerUniqueId(...));
 		$this->terrain = new TerrainPackets();
 	}
@@ -389,7 +395,8 @@ final class RelayListener implements Listener{
 	#[EventHandler(EventPriority::HIGHEST)]
 	public function onClient(ClientPacketEvent $event) : void{
 		$id = $event->getPacketId();
-		if($id !== PlayerAuthInputPacket::NETWORK_ID && $id !== InventoryTransactionPacket::NETWORK_ID && $id !== NetworkStackLatencyPacket::NETWORK_ID){
+		if($id !== PlayerAuthInputPacket::NETWORK_ID && $id !== InventoryTransactionPacket::NETWORK_ID &&
+			$id !== NetworkStackLatencyPacket::NETWORK_ID && $id !== PlayerActionPacket::NETWORK_ID){
 			return;
 		}
 		$player = $event->getPlayer();
@@ -406,6 +413,10 @@ final class RelayListener implements Listener{
 			return;
 		}
 		$core = $context->core;
+		$nuker = $context->palette?->hasBreakLimits ? $core->getNuker() : null;
+		if($id === PlayerActionPacket::NETWORK_ID && $nuker === null){
+			return;
+		}
 		$latency = $core->getLatency();
 		$input = $id === PlayerAuthInputPacket::NETWORK_ID && !$event->isDecoded() && !$event->isRawBufferModified() ?
 			$context->readInput($event->getRawBuffer(), $player->getProtocol()) : null;
@@ -414,6 +425,19 @@ final class RelayListener implements Listener{
 		$view = $context->view;
 		$queue = $core->getTransactions();
 		$settled = $latency->getLastConfirmedSendNs($nowNs) !== null && !$queue->hasUnsettledPlayerState();
+		if($nuker !== null){
+			if(!$settled || !$view->canMeasureMining($latency, $nowNs)){
+				$nuker->reset();
+			}elseif($input !== null){
+				$nuker->beginInput($input->tick);
+			}elseif($this->checkMining($context, $nuker, $packet, $nowNs)){
+				$event->setCancelled();
+				return;
+			}
+		}
+		if($packet instanceof PlayerActionPacket){
+			return;
+		}
 		$pose = $settled && $view->hasPose();
 		$combat = $pose && !$core->hasCustomCamera();
 		if($packet instanceof InventoryTransactionPacket){
@@ -465,6 +489,32 @@ final class RelayListener implements Listener{
 		if($current !== $previous){
 			$core->recordMovement($previous, $current, $nowNs, false);
 		}
+	}
+
+	private function checkMining(RelaySession $context, NukerCheck $check, ?DataPacket $packet, int $nowNs) : bool{
+		$onBreak = function(int $x, int $y, int $z, ?int $ticks) use ($context, $nowNs) : bool{
+			$core = $context->core;
+			$window = $core->getLatency()->getReachWindowNs($nowNs);
+			if($ticks === null || $window === null || $core->getTransactions()->hasUnsettledBlock($x, $y, $z, $nowNs, $window)){
+				return false;
+			}
+			//the proxy cannot infer tool speed from a block's collision shape
+			$minimum = $context->view->minimumBreakTicks($x, $y, $z, $nowNs);
+			if($minimum === null || !NukerCheck::isTooFast($ticks, $minimum)){
+				return false;
+			}
+			return $this->violations->handle($context->view, $core, NukerCheck::NAME, $this->config->nuker, $nowNs,
+				"$ticks ticks, minimum $minimum at $x $y $z");
+		};
+		if($packet instanceof PlayerAuthInputPacket){
+			return BlockActions::input($check, $packet, $nowNs, $onBreak);
+		}
+		if($packet instanceof PlayerActionPacket){
+			$pos = $packet->blockPosition;
+			return BlockActions::action($check, $packet->action, $pos->getX(), $pos->getY(), $pos->getZ(), $nowNs, $onBreak);
+		}
+		return $packet instanceof InventoryTransactionPacket && $packet->trData instanceof UseItemTransactionData &&
+			BlockActions::transaction($check, $packet->trData, $nowNs, $onBreak);
 	}
 
 	private function latencyReply(Player $player, ?RelaySession $context, ClientPacketEvent $event, int $nowNs) : void{

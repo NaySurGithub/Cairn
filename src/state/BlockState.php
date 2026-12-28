@@ -11,6 +11,7 @@ final readonly class BlockState{
 		public bool $hazard = false,
 		public bool $fallExempt = false,
 		public bool $liquid = false,
-		public bool $air = false
+		public bool $air = false,
+		public ?int $minimumBreakTicks = null
 	){}
 }
