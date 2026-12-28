@@ -90,7 +90,10 @@ final class PacketListener implements Listener{
 		if($id !== null && !$connection->sendDataPacket(NetworkStackLatencyPacket::request($id))){
 			$latency->discardProbe($id);
 		}
-		if($this->processor->input(new AltayPlayer($player), $session, InputPacket::read($packet), $this->sessions->getConfig(), $nowNs)){
+		$fall = $session->getFallObservation();
+		$readFlags = ($fall !== null && !$fall->isExempt($nowNs)) || $session->getVelocityChecks()?->isTracking();
+		$input = InputPacket::read($packet, readMovementFlags: $readFlags);
+		if($this->processor->input(new AltayPlayer($player), $session, $input, $this->sessions->getConfig(), $nowNs)){
 			$event->cancel();
 		}
 	}

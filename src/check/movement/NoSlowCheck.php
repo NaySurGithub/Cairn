@@ -22,6 +22,9 @@ final class NoSlowCheck{
 	private string $measurement = "";
 
 	public function reset() : void{
+		if($this->itemId === null){
+			return;
+		}
 		$this->itemId = null;
 		$this->clearRun();
 	}

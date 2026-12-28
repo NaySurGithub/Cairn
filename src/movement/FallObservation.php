@@ -48,6 +48,10 @@ final class FallObservation{
 		$this->exemptUntil = max($this->exemptUntil, $untilNs);
 	}
 
+	public function isExempt(int $nowNs) : bool{
+		return $nowNs < $this->exemptUntil;
+	}
+
 	public function damage(PlayerView $player, float $amount, bool $cancelled) : void{
 		if($this->pending === null || !$player->isOnGround() || $cancelled || !is_finite($amount) || $amount <= 0.0){
 			$this->reset();
@@ -68,7 +72,7 @@ final class FallObservation{
 
 	/** @return array{string, string, ?float}|null */
 	public function input(PlayerView $player, LatencyTracker $latency, Input $input, int $nowNs, bool $eligible) : ?array{
-		if(!$eligible || $nowNs < $this->exemptUntil){
+		if(!$eligible || $this->isExempt($nowNs)){
 			if($this->pending !== null || $this->previous !== null){
 				$this->reset();
 			}

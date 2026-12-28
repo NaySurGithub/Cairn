@@ -27,6 +27,12 @@ final class InputRateCheck{
 
 	public function recordInput(int $nowNs, int $jitterAllowanceNs = 0) : bool{
 		$limitNs = self::BURST_NS + $jitterAllowanceNs;
+		if($limitNs >= 0 && ($this->nextInputNs ?? $nowNs) <= $nowNs && ($this->nextAcceptedNs ?? $nowNs) <= $nowNs){
+			$this->nextAcceptedNs = $this->nextInputNs = $nowNs + $this->intervalNs;
+			$this->excess = false;
+			$this->overLimitSinceNs = null;
+			return false;
+		}
 		//a rejected input still counts towards detection, but mustn't delay a later valid input
 		$acceptedNs = max($nowNs, $this->nextAcceptedNs ?? $nowNs);
 		$this->excess = $acceptedNs - $nowNs > $limitNs;
