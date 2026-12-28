@@ -143,6 +143,23 @@ final class TransactionQueueTest extends TestCase{
 		self::assertSame(1, $queue->getPendingCount());
 	}
 
+	public function testActorBatchCanGainTerrainAndPlayerChangesBeforeSeal() : void{
+		$queue = $this->latency->getTransactions();
+		$queue->recordActor(1, new Vector3(1, 2, 3));
+		$queue->terrainChanges()->setBlock(5, 64, 2, 0, 7);
+		$queue->changes()->gameMode = 1;
+		$last = new Vector3(2, 2, 3);
+		$queue->recordActor(1, $last);
+		$id = $this->probe(0);
+		self::assertTrue($queue->hasUnsettledPlayerState());
+		self::assertTrue($queue->hasUnsettledBlock(5, 64, 2, 1));
+		self::assertTrue($this->latency->acknowledge($id, 2_000_000_000));
+		$state = $queue->getConfirmed();
+		self::assertEquals($last, $state->getActorPosition(1));
+		self::assertSame(1, $state->getGameMode());
+		self::assertSame(7, $state->getBlockRuntimeId(5, 64, 2));
+	}
+
 	public function testTerrainIndexAcrossMixedBatchesAndResets() : void{
 		$queue = $this->latency->getTransactions();
 		$queue->recordActor(1, new Vector3(1, 2, 3));
