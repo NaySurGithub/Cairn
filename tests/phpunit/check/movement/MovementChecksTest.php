@@ -54,6 +54,17 @@ final class MovementChecksTest extends TestCase{
 		$this->latency = new LatencyTracker();
 	}
 
+	public function testStationaryPositionStillChecksSupportAndTiming() : void{
+		$view = new AltayPlayer($this->player);
+		$this->player->grounded = true;
+		$feet = $view->getPosition();
+		foreach([1, 2, 3, 4, 5, 6, 8] as $tick){
+			$this->player->grounded = $tick !== 4;
+			self::assertNull($this->checks->recordInput($view, $this->latency, $tick, $tick * 50_000_000, feet: $feet));
+		}
+		self::assertStringStartsWith("2 samples, 1 gaps,", $this->checks->getReport());
+	}
+
 	private function input(int $tick, float $dx, float $dy, bool $ground, ?int $nowNs = null) : ?string{
 		$this->player->grounded = $ground;
 		$this->player->feet->x += $dx;

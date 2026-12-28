@@ -38,6 +38,7 @@ final class MovementChecks{
 	private int $tick = 0;
 	private int $inputNs = 0;
 	private bool $grounded = false;
+	private bool $stationary = false;
 	private bool $supportKnown = false;
 	private int $skipSpeed = 0;
 	private int $skipFly = 0;
@@ -77,6 +78,7 @@ final class MovementChecks{
 	}
 
 	private function resetTerrainChecks() : void{
+		$this->stationary = false;
 		$this->jesus?->reset();
 		$this->phase?->reset();
 		$this->noSlow?->reset();
@@ -214,10 +216,17 @@ final class MovementChecks{
 			}
 			return null;
 		}
+		//the proxy reuses the same feet while turning in place. support and terrain can still change
+		if($this->stationary){
+			if($last === $feet && $grounded && $supportKnown){
+				return null;
+			}
+			$this->stationary = false;
+		}
 		$dx = $feet->x - $last->x;
-		$dy = $feet->y - $last->y;
+		$dy = (float) ($feet->y - $last->y);
 		$dz = $feet->z - $last->z;
-		$horizontal = $dx * $dx + $dz * $dz;
+		$horizontal = (float) ($dx * $dx + $dz * $dz);
 		if($this->motionNs !== null && !self::waiting($this->motionNs, $latency, $nowNs)){
 			$this->motionNs = null;
 		}
@@ -260,6 +269,7 @@ final class MovementChecks{
 			}
 			if($this->skipSpeed === 0 && $this->motionTicks === 0){
 				$this->setback->recordGround($feet);
+				$this->stationary = $this->skipFly === 0 && $this->verticalTicks === 0 && $this->boostTicks === 0;
 			}
 			if($this->skipSpeed > 0){
 				--$this->skipSpeed;
