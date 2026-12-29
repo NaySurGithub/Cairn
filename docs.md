@@ -268,6 +268,20 @@ up to ten seconds between matches. A missing actor or uncertain ACK clears
 them. The Response row shows the latest measurements. With profiling enabled,
 debug logs also include signed errors and turns in degrees for each attack.
 
+The camera analysis keeps a separate 16-input history during combat. It
+measures braking on both axes across short pauses, checking for a repeated
+angular step and turns toward the target. A matching sequence produces a
+preview. Another independent match at the same step within five seconds
+can raise a violation. A second pattern looks for at least ten stops with
+consistent final corrections, including horizontal turns in both directions
+and repeated vertical reversals. Neither pattern uses click rate as proof.
+
+When horizontal movement is awaiting an ACK, a turn only counts as aligned
+if it improves the angle to both the confirmed and latest sent positions.
+Uncertain latency, lost target state and client tick gaps reset this history.
+These are experimental heuristics. Compare assisted and unassisted play on
+your own server before configuring punishments.
+
 ## Block breaking
 
 ### Nuker A

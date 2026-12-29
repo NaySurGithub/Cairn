@@ -183,7 +183,7 @@ final class AimAssistCheck{
 		}
 		$this->clientTick = $clientTick;
 		if($latency !== null){
-			$this->response?->input($tick, $yaw, $position, $nowNs, $latency);
+			$this->response?->input($tick, $yaw, $pitch - $this->pitch, $position, $nowNs, $latency);
 		}
 		if($this->targetId !== null){
 			//a steady turn can stay centred without any adjustment between attacks

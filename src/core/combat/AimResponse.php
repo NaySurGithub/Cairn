@@ -51,6 +51,7 @@ final class AimResponse{
 	/** @var list<float> */
 	private array $strafe = [];
 	private ?StrafeTracking $tracking = null;
+	private ?AimSettling $settling = null;
 	/** @var list<float> signed error before turning */
 	private array $errors = [];
 	/** @var list<float> */
@@ -84,6 +85,7 @@ final class AimResponse{
 		if(!$keepMatches){
 			$this->tracking = null;
 		}
+		$this->settling = null;
 		$this->target = null;
 		$this->bearing = null;
 		$this->clearWindow();
@@ -127,6 +129,14 @@ final class AimResponse{
 		}
 		$count = count($this->samples);
 		$this->preview = null;
+		$settled = $this->settling?->attack($nowNs);
+		if($settled !== null){
+			if($settled[0]){
+				return $settled[1];
+			}
+			$this->preview = $settled[1];
+			$this->lastPreviewNs = $nowNs;
+		}
 		if($this->previousGain === null && $this->streak >= 4 && count($this->attacks) >= 2 &&
 			($this->lastPreviewNs === null || $nowNs - $this->lastPreviewNs >= 1_000_000_000)){
 			$this->preview = $this->earlyResponse();
@@ -158,7 +168,7 @@ final class AimResponse{
 		return $result;
 	}
 
-	public function input(int $tick, float $yaw, Vector3 $eye, int $nowNs, LatencyTracker $latency) : void{
+	public function input(int $tick, float $yaw, float $pitchDelta, Vector3 $eye, int $nowNs, LatencyTracker $latency) : void{
 		if($this->target === null){
 			return;
 		}
@@ -186,10 +196,6 @@ final class AimResponse{
 			$this->reset("missing actor");
 			return;
 		}
-		if(($elapsed < 10_000_000 || $elapsed > 120_000_000) && $latest->distanceSquared($point) > 0.0001){
-			$this->skip("pending target movement");
-			return;
-		}
 		$x = $point->x - $eye->x;
 		$z = $point->z - $eye->z;
 		$distance = $x * $x + $z * $z;
@@ -198,6 +204,22 @@ final class AimResponse{
 		$turn = self::wrap($yaw - $lastYaw);
 		if(!($distance >= 0.25 && $distance <= 64.0) || abs($turn) > 60.0){
 			$this->reset("out of range");
+			return;
+		}
+		if($distance >= 1.0 && abs($error) <= 25.0 && abs($latest->y - $point->y) < 0.05){
+			$this->settling ??= new AimSettling();
+			$towards = abs($error - $turn) < abs($error);
+			if($towards && $latest->distanceSquared($point) > 0.0001){
+				//both endpoints must agree while a horizontal update is in flight
+				$pending = self::wrap(rad2deg(atan2($eye->x - $latest->x, $latest->z - $eye->z)) - $lastYaw);
+				$towards = abs($pending) <= 25.0 && abs($pending - $turn) < abs($pending);
+			}
+			$this->settling->record($turn, $pitchDelta, $towards, $nowNs);
+		}else{
+			$this->settling?->clear();
+		}
+		if(($elapsed < 10_000_000 || $elapsed > 120_000_000) && $latest->distanceSquared($point) > 0.0001){
+			$this->skip("pending target movement");
 			return;
 		}
 		if($distance < 1.0 || abs($error) > 25.0 || abs($turn) > 20.0 ||
