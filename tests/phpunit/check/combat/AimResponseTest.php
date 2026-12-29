@@ -13,6 +13,8 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use pocketmine\math\Vector3;
 use function atan2;
+use function cos;
+use function deg2rad;
 use function rad2deg;
 use function round;
 use function sin;
@@ -20,6 +22,10 @@ use function sin;
 final class AimResponseTest extends TestCase{
 	/** @return iterable<string, array{string, bool}> */
 	public static function traces() : iterable{
+		yield "short bursts retain valid segments" => ["bursts", true];
+		yield "short bursts with inconsistent turns" => ["noisy bursts", false];
+		yield "sliding past a stationary interval" => ["slow start", true];
+		yield "one way" => ["one way", true];
 		foreach(["immediate", "one tick", "delayed", "variable", "steady", "missing", "high ping", "grouped", "switch", "gap", "one window"] as $case){
 			yield $case => [$case, $case === "immediate" || $case === "one tick"];
 		}
@@ -35,7 +41,9 @@ final class AimResponseTest extends TestCase{
 		$yaw = 2.4;
 		$errors = [];
 		$reports = 0;
-		for($tick = 0; $tick <= 50; ++$tick){
+		$bursts = $case === "bursts" || $case === "noisy bursts";
+		$duration = $bursts || $case === "slow start" ? 75 : 50;
+		for($tick = 0; $tick <= $duration; ++$tick){
 			$time = 4_000_000_000 + $tick * 50_000_000;
 			if($tick % 10 === 0 && $case !== "missing"){
 				$id = $latency->beginProbe($time - ($case === "high ping" ? 2_000_000_000 : 50_000_000));
@@ -43,18 +51,28 @@ final class AimResponseTest extends TestCase{
 				self::assertTrue($latency->acknowledge($id, $time));
 			}
 			$eye = new Vector3(0.55 * sin($tick * 0.26) + 0.09 * sin($tick * 0.63), 65.62, 0);
-			$errors[] = rad2deg(atan2($eye->x, 3.0)) - $yaw + 2.4;
+			if($case === "slow start" && $tick < 18){
+				$eye->x = 0.0;
+			}elseif($case === "one way"){
+				$angle = -70.0 + $tick * 2.8 + 5.8 * sin($tick * 0.45);
+				$eye->x = 2.4 * sin(deg2rad($angle));
+				$eye->z = 3.0 - 2.4 * cos(deg2rad($angle));
+				if($tick === 0){
+					$yaw += $angle;
+				}
+			}
+			$errors[] = rad2deg(atan2($eye->x, 3.0 - $eye->z)) - $yaw + 2.4;
 			$delay = match($case){
 				"delayed" => 3,
 				"one tick" => 1,
 				default => 0
 			};
-			$gain = $case === "variable" ? 0.42 + 0.19 * sin($tick * 1.8) : 0.42;
+			$gain = $case === "variable" || $case === "noisy bursts" ? 0.42 + 0.19 * sin($tick * 1.8) : 0.42;
 			if($case === "one window" && $tick > 25){
 				$gain = 0.8;
 			}
 			$yaw += $case === "steady" ? 0.15 : round(($errors[$tick - $delay] ?? 0.0) * $gain / 0.15) * 0.15;
-			if($case === "grouped" && $tick % 5 === 2){
+			if(($case === "grouped" && $tick % 5 === 2) || ($bursts && $tick % 13 === 7)){
 				$time -= 49_000_000;
 			}
 			$sequence = $case === "gap" && $tick >= 26 ? $tick + 1 : $tick;
@@ -66,6 +84,9 @@ final class AimResponseTest extends TestCase{
 					++$reports;
 				}
 			}
+		}
+		if($bursts){
+			self::assertStringContainsString("6 skipped", $check->getResponseReport());
 		}
 		self::assertSame((int) $expected, $reports, $check->getResponseReport());
 	}

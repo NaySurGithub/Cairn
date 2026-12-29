@@ -224,7 +224,7 @@ final class AimAssistCheck{
 			$distanceSquared = $dx * $dx + $dz * $dz;
 			if($distanceSquared >= 0.25 && $distanceSquared <= 64.0){
 				$this->response ??= new AimResponse();
-				$response = $this->response->attack($target->id, $this->tick, $this->yaw, $nowNs);
+				$response = $this->response->attack($target->id, $this->tick, $this->yaw, $this->inputNs);
 				$tracking = $this->horizontal->record($target->id, $target->size->getWidth(), $dx, $dz, $this->yaw, $this->pitch, $this->tick);
 				$axis = $this->checkTarget($target, $position, $dx, $dz, $distanceSquared);
 			}else{
@@ -244,6 +244,9 @@ final class AimAssistCheck{
 			};
 			$this->irregularHits = 0;
 			$this->resetTracking();
+			if($response !== null){
+				$this->response->attack($target->id, $this->tick, $this->yaw, $this->inputNs);
+			}
 			return true;
 		}
 		return false;
