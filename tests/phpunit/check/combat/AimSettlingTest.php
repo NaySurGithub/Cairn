@@ -55,14 +55,38 @@ final class AimSettlingTest extends TestCase{
 		}
 	}
 
+	public function testFlickOnlyRetainsAttackContext() : void{
+		$check = new AimSettling();
+		$start = 4_000_000_000;
+		$check->attack($start);
+		$check->attack($start + 200_000_000);
+		for($i = 0; $i < 8; ++$i){
+			$check->record(0.0, 0.0, false, $start + $i * 50_000_000);
+		}
+		$check->record(18.0, 5.0, false, $start + 400_000_000);
+		foreach(self::YAW as $i => $count){
+			$ns = $start + 450_000_000 + $i * 50_000_000;
+			$check->record($count * 0.15, self::PITCH[$i] * 0.15, $count !== 0, $ns);
+			if($i === 8){
+				self::assertNull($check->attack($ns));
+			}
+		}
+		$preview = $check->attack($start + 1_200_000_000);
+		self::assertNotNull($preview);
+		self::assertFalse($preview[0]);
+	}
+
 	public function testCorrectionsAtStops() : void{
-		foreach(["aligned", "one way", "away", "alternating", "sparse", "no reversal"] as $case){
+		foreach(["aligned", "rounded", "horizontal only", "one way", "away", "alternating", "sparse", "no reversal"] as $case){
 			$check = new AimSettling();
 			$matches = [];
 			$tick = 0;
 			for($i = 0; $i < 12; ++$i){
 				$turn = $case === "one way" || $i % 2 === 0 ? 0.45 : -0.3;
 				$p = $case === "alternating" && $i % 2 === 0 ? 0.45 : -0.3;
+				if($case === "horizontal only" || ($case === "rounded" && $i % 3 === 1)){
+					$p = 0.0;
+				}
 				$check->record(-$turn, $case === "no reversal" ? -0.2 : 0.6, false, ++$tick * 50_000_000);
 				$check->record($turn, $p, $case !== "away", ++$tick * 50_000_000);
 				$pause = $case === "sparse" ? 9 : 1;
@@ -74,7 +98,7 @@ final class AimSettlingTest extends TestCase{
 					$matches[] = $result[0];
 				}
 			}
-			self::assertSame($case === "aligned" ? [true] : [], $matches, $case);
+			self::assertSame($case === "aligned" || $case === "rounded" ? [true] : [], $matches, $case);
 		}
 	}
 

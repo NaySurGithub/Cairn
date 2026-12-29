@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace cairn\tests\check\combat;
 
 use cairn\check\combat\AimAssistCheck;
+use cairn\core\combat\AimResponse;
 use cairn\core\network\LatencyTracker;
 use cairn\core\state\Actor;
 use cairn\core\state\Input;
@@ -20,6 +21,56 @@ use function round;
 use function sin;
 
 final class AimResponseTest extends TestCase{
+	public function testHorizontalApproachesNeedOppositeIndependentMatches() : void{
+		foreach(["opposite", "same side", "different gain", "linear", "pending", "high ping", "new target", "tick gap"] as $case){
+			$response = new AimResponse();
+			$latency = new LatencyTracker();
+			$eye = new Vector3(0, 65.62, 0);
+			$point = new Vector3(0, 64, 3);
+			$alerts = [];
+			$previews = 0;
+			for($tick = 0; $tick <= 32; ++$tick){
+				$ns = 4_000_000_000 + $tick * 50_000_000;
+				$target = $case === "new target" && $tick >= 16 ? 8 : 7;
+				if($tick % 10 === 0){
+					$latency->getTransactions()->recordActor(7, $point);
+					$latency->getTransactions()->recordActor(8, $point);
+					$id = $latency->beginProbe($ns - ($case === "high ping" ? 2_000_000_000 : 50_000_000));
+					self::assertNotNull($id);
+					self::assertTrue($latency->acknowledge($id, $ns));
+					if($case === "pending"){
+						$latency->getTransactions()->recordActor(7, new Vector3(0.5, 64, 3));
+					}
+				}
+				$i = $tick % 16;
+				$rate = $case === "different gain" && $tick >= 16 ? 0.84 : 0.925;
+				$angle = $case === "linear" ? 5.25 - 0.3 * $i : round(35 * $rate ** $i) * 0.15;
+				$yaw = $tick < 16 || $case === "same side" ? $angle : -$angle;
+				if($tick === 16 && $case === "tick gap"){
+					$response->reset("client tick gap");
+				}
+				$response->input($tick, $yaw, 0.0, $eye, $ns, $latency);
+				if($tick % 4 === 0){
+					$result = $response->attack($target, $tick, $yaw, $ns);
+					if($result !== null){
+						$alerts[] = $result;
+					}
+					$notice = $response->takePreview();
+					if($notice !== null && str_contains($notice, "horizontal convergence")){
+						++$previews;
+					}
+				}
+			}
+			if($case === "opposite"){
+				self::assertSame(1, $previews);
+				self::assertCount(1, $alerts);
+				self::assertStringContainsString("horizontal convergence", $alerts[0]);
+			}else{
+				self::assertSame([], $alerts, $case);
+			}
+		}
+	}
+
 	/** @return iterable<string, array{string, bool}> */
 	public static function traces() : iterable{
 		yield "consecutive inputs delivered together" => ["grouped", true];

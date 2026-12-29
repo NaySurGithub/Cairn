@@ -52,6 +52,9 @@ final class AimResponse{
 	private array $strafe = [];
 	private ?StrafeTracking $tracking = null;
 	private ?AimSettling $settling = null;
+	private int $steadyTicks = 0;
+	private int $lastApproachNs = 0;
+	private float $approachRate = 0.0;
 	/** @var list<float> signed error before turning */
 	private array $errors = [];
 	/** @var list<float> */
@@ -86,6 +89,7 @@ final class AimResponse{
 			$this->tracking = null;
 		}
 		$this->settling = null;
+		$this->approachRate = 0.0;
 		$this->target = null;
 		$this->bearing = null;
 		$this->clearWindow();
@@ -93,7 +97,7 @@ final class AimResponse{
 	}
 
 	private function clearWindow() : void{
-		$this->streak = $this->lastEvaluated = 0;
+		$this->steadyTicks = $this->streak = $this->lastEvaluated = 0;
 		$this->samples = $this->ticks = $this->arrivalNs = $this->attacks = [];
 		$this->errors = $this->turns = $this->strafe = [];
 	}
@@ -105,7 +109,7 @@ final class AimResponse{
 			$this->trace .= " [" . $reason . "]";
 		}
 		$this->bearing = null;
-		$this->streak = 0;
+		$this->steadyTicks = $this->streak = 0;
 	}
 
 	public function getReport() : string{
@@ -129,6 +133,12 @@ final class AimResponse{
 		}
 		$count = count($this->samples);
 		$this->preview = null;
+		if($this->steadyTicks >= 10 && count($this->attacks) >= 3){
+			$approach = $this->horizontalApproach($nowNs);
+			if($approach !== null){
+				return $approach;
+			}
+		}
 		$settled = $this->settling?->attack($nowNs);
 		if($settled !== null){
 			if($settled[0]){
@@ -206,10 +216,11 @@ final class AimResponse{
 			$this->reset("out of range");
 			return;
 		}
+		$pendingMovement = $latest->distanceSquared($point) > 0.0001;
 		if($distance >= 1.0 && abs($error) <= 25.0 && abs($latest->y - $point->y) < 0.05){
 			$this->settling ??= new AimSettling();
 			$towards = abs($error - $turn) < abs($error);
-			if($towards && $latest->distanceSquared($point) > 0.0001){
+			if($towards && $pendingMovement){
 				//both endpoints must agree while a horizontal update is in flight
 				$pending = self::wrap(rad2deg(atan2($eye->x - $latest->x, $latest->z - $eye->z)) - $lastYaw);
 				$towards = abs($pending) <= 25.0 && abs($pending - $turn) < abs($pending);
@@ -218,7 +229,7 @@ final class AimResponse{
 		}else{
 			$this->settling?->clear();
 		}
-		if(($elapsed < 10_000_000 || $elapsed > 120_000_000) && $latest->distanceSquared($point) > 0.0001){
+		if(($elapsed < 10_000_000 || $elapsed > 120_000_000) && $pendingMovement){
 			$this->skip("pending target movement");
 			return;
 		}
@@ -235,6 +246,13 @@ final class AimResponse{
 		$this->eyeX = $eye->x;
 		$this->eyeZ = $eye->z;
 		$this->strafe[] = abs($strafe) <= 15.0 ? $strafe : 0.0;
+		if(!$pendingMovement && abs($pitchDelta) <= 0.5 && abs($error) <= 12.0 &&
+			$error * $turn >= -0.001 && abs($turn) <= abs($error) * 0.6){
+			$this->steadyTicks = $this->bearing !== null && Angle::distance($bearing, $this->bearing) <= 0.03 ?
+				$this->steadyTicks + 1 : 1;
+		}else{
+			$this->steadyTicks = 0;
+		}
 		$this->bearing = $bearing;
 		//never compare an error before a skipped input with a turn after it
 		if(++$this->streak > self::MAX_DELAY){
@@ -244,6 +262,54 @@ final class AimResponse{
 		$this->arrivalNs[] = $nowNs;
 		$this->errors[] = $error;
 		$this->turns[] = $turn;
+	}
+
+	//at a steady bearing, compare proportional convergence with a constant turn
+	private function horizontalApproach(int $nowNs) : ?string{
+		$end = count($this->turns);
+		$remaining = $this->errors[$end - 1] - $this->turns[$end - 1];
+		$limit = min(16, $this->steadyTicks);
+		for($n = 10; $n <= $limit; ++$n){
+			$start = $end - $n;
+			$initial = $this->errors[$start];
+			if(abs($initial) < 2.5 || $remaining * $initial <= 0.0 || abs($remaining) > abs($initial) * 0.55 ||
+				$this->attacks[count($this->attacks) - 3] < $this->ticks[$start] - 1 ||
+				abs($this->lastNs - $this->arrivalNs[$start] - ($n - 1) * 50_000_000) > 120_000_000){
+				continue;
+			}
+			$ratio = ($remaining / $initial) ** (1.0 / $n);
+			if($ratio < 0.74 || $ratio > 0.97){
+				continue;
+			}
+			$prediction = $initial;
+			$linear = ($remaining - $initial) / $n;
+			$residual = $baseline = 0.0;
+			$moving = 0;
+			for($i = $start; $i < $end; ++$i){
+				$moving += (int) (abs($this->turns[$i]) > 0.01);
+				$actual = $this->errors[$i] - $this->turns[$i];
+				$prediction *= $ratio;
+				$residual += ($actual - $prediction) ** 2;
+				$baseline += ($actual - $initial - ($i - $start + 1) * $linear) ** 2;
+			}
+			if($moving < 5 || $residual > $n * 0.24 ** 2 || $residual >= 0.5 * $baseline){
+				continue;
+			}
+			$rate = $initial > 0.0 ? 1.0 - $ratio : $ratio - 1.0;
+			$confirmed = $this->approachRate * $rate < 0.0 && $nowNs - $this->lastApproachNs <= 5_000_000_000 &&
+				abs($rate + $this->approachRate) <= 0.25 * abs($this->approachRate);
+			$this->approachRate = $rate;
+			$this->lastApproachNs = $nowNs;
+			$this->steadyTicks = 0;
+			$detail = sprintf("horizontal convergence, %d ticks, gain %.3f, RMS %.3f deg", $n, abs($rate), sqrt($residual / $n));
+			if($confirmed){
+				return $detail;
+			}
+			$this->preview = $detail;
+			$this->lastPreviewNs = $nowNs;
+			return null;
+		}
+		return null;
 	}
 
 	//estimate only a proportional response here. fitting an offset as well on

@@ -276,6 +276,15 @@ can raise a violation. A second pattern looks for at least ten stops with
 consistent final corrections, including horizontal turns in both directions
 and repeated vertical reversals. Neither pattern uses click rate as proof.
 
+At a steady target bearing, Cairn also compares the remaining horizontal
+error with two trajectories over 10 to 16 inputs. One removes a constant
+fraction of the remaining error per tick. The other turns at constant speed.
+A preliminary match requires a substantially better fit for the first model.
+Confirmation requires a separate approach from the opposite side at a
+similar rate within five seconds. Pending target movement suspends this
+comparison. A large flick clears the rotation samples while retaining up
+to two recent attacks against the same target.
+
 When horizontal movement is awaiting an ACK, a turn only counts as aligned
 if it improves the angle to both the confirmed and latest sent positions.
 Uncertain latency, lost target state and client tick gaps reset this history.

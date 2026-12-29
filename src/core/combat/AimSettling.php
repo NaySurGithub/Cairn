@@ -32,21 +32,24 @@ final class AimSettling{
 	private int $ends = 0;
 	private int $firstStop = 0;
 	private int $alignedEnds = 0;
+	private int $verticalEnds = 0;
 	private int $opposed = 0;
 	private int $left = 0;
 	private int $right = 0;
 	private float $endPitch = 0.0;
 
-	public function clear() : void{
-		$this->moving = $this->ends = $this->alignedEnds = $this->opposed = $this->left = $this->right = 0;
+	public function clear(bool $keepAttacks = false) : void{
+		$this->moving = $this->ends = $this->verticalEnds = $this->alignedEnds = $this->opposed = $this->left = $this->right = 0;
 		$this->endPitch = 0.0;
-		$this->cursor = $this->hits = $this->evaluated = $this->samples = 0;
+		$this->cursor = $this->evaluated = $this->samples = 0;
+		$this->hits = $keepAttacks ? min(2, $this->hits) : 0;
 		$this->pitch = $this->yaw = $this->towards = [];
 	}
 
 	public function record(float $turn, float $pitch, bool $towards, int $nowNs) : void{
 		if(abs($pitch) > 2.0 || abs($turn) > 12.0){
-			$this->clear();
+			//a flick interrupts the camera trace but the engagement can continue
+			$this->clear(true);
 			return;
 		}
 		if($this->samples === 0){
@@ -72,9 +75,12 @@ final class AimSettling{
 		$last = ($this->cursor + self::LENGTH - 1) % self::LENGTH;
 		$previous = ($this->cursor + self::LENGTH - 2) % self::LENGTH;
 		$p = $this->pitch[$last];
-		$small = abs($p) >= 0.05 && abs($p) <= 1.0;
-		if(!$small || $this->endPitch * $p < 0.0 || $this->ends >= 12 || $this->samples - $this->firstStop > 80){
-			$this->ends = $this->alignedEnds = $this->opposed = $this->left = $this->right = 0;
+		//a sub-step vertical correction may round to zero while horizontal motion continues
+		$vertical = abs($p) >= 0.05;
+		$small = abs($p) <= 1.0 && ($vertical || abs($this->yaw[$last]) > 0.1);
+		if(!$small || ($vertical && $this->endPitch * $p < 0.0) || $this->ends >= 12 || $this->samples - $this->firstStop > 80){
+			$this->endPitch = 0.0;
+			$this->ends = $this->verticalEnds = $this->alignedEnds = $this->opposed = $this->left = $this->right = 0;
 		}
 		if(!$small){
 			return;
@@ -82,9 +88,12 @@ final class AimSettling{
 		if($this->ends === 0){
 			$this->firstStop = $this->samples;
 		}
-		$this->endPitch = $p;
 		++$this->ends;
-		$this->opposed += (int) ($p * $this->pitch[$previous] < -0.02);
+		if($vertical){
+			$this->endPitch = $p;
+			++$this->verticalEnds;
+			$this->opposed += (int) ($p * $this->pitch[$previous] < -0.02);
+		}
 		if($this->towards[$last]){
 			++$this->alignedEnds;
 			$this->left += (int) ($this->yaw[$last] < -0.1);
@@ -104,7 +113,7 @@ final class AimSettling{
 			return null;
 		}
 
-		if($this->ends >= 10 && $this->alignedEnds * 5 >= $this->ends * 4 &&
+		if($this->ends >= 10 && $this->verticalEnds >= 6 && $this->alignedEnds * 5 >= $this->ends * 4 &&
 			$this->opposed >= 3 && $this->left >= 2 && $this->right >= 2 && $this->hits >= 6){
 			$detail = sprintf("%d/%d aligned stops, %d vertical reversals", $this->alignedEnds, $this->ends, $this->opposed);
 			$this->clear();
