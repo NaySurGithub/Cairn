@@ -111,6 +111,10 @@ final class AimAssistCheck{
 			$this->offGridTurns, $this->matchedHits, $this->attacks, $this->confirmedHits, $this->horizontal->getHits(), $this->centre->getHits(), $this->trackingAlerts);
 	}
 
+	public function takePreview() : ?string{
+		return $this->response?->takePreview();
+	}
+
 	public function takeResponseTrace() : string{
 		return $this->response?->takeTrace() ?? "";
 	}

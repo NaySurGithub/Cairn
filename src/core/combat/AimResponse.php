@@ -10,6 +10,7 @@ use function abs;
 use function array_slice;
 use function atan2;
 use function count;
+use function intdiv;
 use function max;
 use function min;
 use function rad2deg;
@@ -28,6 +29,9 @@ final class AimResponse{
 	private int $lastAttack = 0;
 	private int $firstTick = 0;
 	private int $lastMatch = 0;
+	private bool $matchedWindow = false;
+	private ?string $preview = null;
+	private ?int $lastPreviewNs = null;
 	private int $streak = 0;
 	private int $skipped = 0;
 	private int $lastEvaluated = 0;
@@ -59,6 +63,12 @@ final class AimResponse{
 	private string $lastFit = "learning";
 	private string $status = "waiting";
 
+	public function takePreview() : ?string{
+		$preview = $this->preview;
+		$this->preview = null;
+		return $preview;
+	}
+
 	public function takeTrace() : string{
 		$trace = $this->trace ?? "";
 		$this->trace = "";
@@ -67,6 +77,7 @@ final class AimResponse{
 
 	public function reset(string $reason = "tracking reset", bool $keepMatches = false) : void{
 		$this->status = $reason;
+		$this->preview = null;
 		if($this->trace !== null && $this->target !== null){
 			$this->trace .= " [" . $reason . "]";
 		}
@@ -115,15 +126,32 @@ final class AimResponse{
 			$this->previousGain = null;
 		}
 		$count = count($this->samples);
+		$this->preview = null;
+		if($this->previousGain === null && $this->streak >= 4 && count($this->attacks) >= 2 &&
+			($this->lastPreviewNs === null || $nowNs - $this->lastPreviewNs >= 1_000_000_000)){
+			$this->preview = $this->earlyResponse();
+			if($this->preview !== null){
+				$this->lastPreviewNs = $nowNs;
+			}
+		}
 		if($count < self::WINDOW || $count - $this->lastEvaluated < 4){
 			return null;
 		}
 		$this->lastEvaluated = $count;
 		//a rejected window slides forward. matched windows must never share inputs
 		$indices = array_slice($this->samples, -self::WINDOW);
+		$this->matchedWindow = false;
 		$result = $this->evaluate($indices);
+		if($this->matchedWindow){
+			if($result === null){
+				$this->preview = "first match, " . $this->lastFit;
+				$this->lastPreviewNs = $nowNs;
+			}
+			$this->lastMatch = $tick;
+		}
 		if($this->previousGain !== null){
-			$this->lastMatch = $this->firstTick = $tick;
+			//keep the reference but don't mix a quiet window with the next attempt
+			$this->firstTick = $tick;
 			$this->clearWindow();
 			$this->attacks[] = $tick;
 		}
@@ -196,6 +224,57 @@ final class AimResponse{
 		$this->turns[] = $turn;
 	}
 
+	//estimate only a proportional response here. fitting an offset as well on
+	//four turns would make almost any smooth correction look convincing
+	private function earlyResponse() : ?string{
+		$end = count($this->turns);
+		$n = min(8, $this->streak);
+		$start = $end - $n;
+		$elapsed = $this->arrivalNs[$end - 1] - $this->arrivalNs[$start];
+		if(abs($elapsed - ($n - 1) * 50_000_000) > 90_000_000){
+			return null;
+		}
+		for($lag = 0; $lag <= 1 && $n - $lag >= 4; ++$lag){
+			$first = $start + $lag;
+			$split = $first + intdiv($n - $lag, 2);
+			$xx = $xy = $travel = $change = 0.0;
+			for($i = $first; $i < $end; ++$i){
+				$v = $this->turns[$i];
+				$travel += abs($v);
+				if($i > $first){
+					$change += ($v - $this->turns[$i - 1]) ** 2;
+				}
+				if($i < $split){
+					$e = $this->errors[$i - $lag];
+					$xx += $e * $e;
+					$xy += $e * $v;
+				}
+			}
+			if($xx < 4.0 || $travel < 6.0 || $change < 0.8){
+				continue;
+			}
+			$gain = $xy / $xx;
+			if($gain < 0.1 || $gain > 0.9){
+				continue;
+			}
+			$train = $test = $baseline = 0.0;
+			for($i = $first; $i < $end; ++$i){
+				$error = $this->turns[$i] - $gain * $this->errors[$i - $lag];
+				if($i < $split){
+					$train += $error * $error;
+				}else{
+					$test += $error * $error;
+					$baseline += ($this->turns[$i] - $this->turns[$i - 1]) ** 2;
+				}
+			}
+			if($train <= ($split - $first) * 0.12 ** 2 && $test <= ($end - $split) * 0.12 ** 2 &&
+				$baseline > 0.1 && $test <= $baseline * 0.1){
+				return sprintf("%d turns, gain %.3f, lag %dt, prediction RMS %.3f deg", $n - $lag, $gain, $lag, sqrt($test / ($end - $split)));
+			}
+		}
+		return null;
+	}
+
 	private static function wrap(float $angle) : float{
 		return $angle - 360.0 * round($angle / 360.0);
 	}
@@ -204,7 +283,6 @@ final class AimResponse{
 	private function evaluate(array $indices) : ?string{
 		++$this->windows;
 		$previous = $this->previousGain;
-		$this->previousGain = null;
 		$this->status = "sampled";
 		//the transport can deliver several consecutive client ticks in one batch
 		$first = $indices[0] - self::MAX_DELAY;
@@ -246,6 +324,8 @@ final class AimResponse{
 			return null;
 		}
 
+		//a quiet window cannot contradict the previous fit
+		$this->previousGain = null;
 		//fit turn = gain * error + bias. the bias allows an aim point away from the centre
 		$best = $gain = 0.0;
 		$delay = 0;
@@ -290,6 +370,7 @@ final class AimResponse{
 		}
 		$consistent = $previous !== null && $this->previousDelay === $delay && abs($this->previousMomentum - $momentum) <= 0.1 && abs($gain - $previous) <= $previous * 0.2;
 		$this->status = $consistent ? "confirmed" : "first match";
+		$this->matchedWindow = true;
 		$this->previousGain = $gain;
 		$this->previousDelay = $delay;
 		$this->previousMomentum = $momentum;

@@ -81,6 +81,10 @@ final class CombatProcessor{
 				($this->debug)($attacker->getName() . " aim target=" . $target->id . ($position === null ? " unconfirmed " : " confirmed ") .
 					$aim->getResponseReport() . " tick/error/turn" . $aim->takeResponseTrace());
 			}
+			$preview = $aim->takePreview();
+			if(!$flag && $preview !== null && $config->aimAssist->alert === 1){
+				$this->violations->preview($attacker, AimAssistCheck::NAME, $preview);
+			}
 			if($flag &&
 				$this->violations->handle($attacker, $session, AimAssistCheck::NAME, $config->aimAssist, $nowNs, $aim->getMeasurement())){
 				$cancel = true;

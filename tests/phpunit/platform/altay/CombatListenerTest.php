@@ -6,6 +6,7 @@ namespace cairn\tests\platform\altay;
 
 use cairn\check\movement\FlyCheck;
 use cairn\core\CairnConfig;
+use cairn\core\CombatProcessor;
 use cairn\core\Profiler;
 use cairn\platform\altay\AltayPlayer;
 use cairn\platform\altay\CombatListener;
@@ -50,6 +51,44 @@ use function round;
 use function spl_object_id;
 
 final class CombatListenerTest extends TestCase{
+	public function testSecondHitPreviewDoesNotSanction() : void{
+		$data = Environment::settings();
+		/** @var array<string, array<string, mixed>> $checks */
+		$checks = $data["checks"];
+		$checks["aim-assist"]["cancel"] = $checks["aim-assist"]["alert"] = $checks["aim-assist"]["kick"] = 1;
+		$data["checks"] = $checks;
+		$config = CairnConfig::fromArray($data);
+		$sessions = new SessionManager($config);
+		$player = new SimulatedPlayer("Tester");
+		$player->grants[] = "cairn.command.alerts";
+		$session = $sessions->add($player);
+		if(!$session->hasAlerts()){
+			$session->toggleAlerts();
+		}
+		$logger = new \SimpleLogger();
+		$processor = new CombatProcessor((new ViolationHandler($sessions, $logger))->getPolicy(), new Profiler(false), $logger->debug(...));
+		$target = AltayPlayer::actor($this->zombie());
+		$latency = $session->getLatency();
+		$latency->getTransactions()->recordActor($target->id, new Vector3(0, 64, 3));
+		$start = hrtime(true);
+		$id = $latency->beginProbe($start - 50_000_000);
+		self::assertNotNull($id);
+		self::assertTrue($latency->acknowledge($id, $start));
+		$aim = $session->getAimAssist() ?? throw new \LogicException();
+		foreach([16.0, 12.0, 9.0, 6.75, 5.0625] as $i => $yaw){
+			$now = $start + $i * 50_000_000;
+			$aim->recordInput($i, InputMode::MOUSE_KEYBOARD, $yaw, 8, new Vector3(0, 65.62, 0), $now, $latency);
+			if($i === 0 || $i === 4){
+				self::assertFalse($processor->attack(new AltayPlayer($player), $session, $target, null, $config, $now));
+				self::assertCount($i === 0 ? 0 : 1, $player->messages);
+				self::assertSame([], $session->getLevels($now));
+			}
+		}
+		self::assertIsString($player->messages[0]);
+		self::assertStringContainsString("Preliminary", $player->messages[0]);
+		self::assertStringNotContainsString("VL", $player->messages[0]);
+	}
+
 	private function zombie() : Zombie{
 		return new class extends Zombie{
 			public function __construct(){}

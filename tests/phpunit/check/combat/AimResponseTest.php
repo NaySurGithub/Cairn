@@ -33,6 +33,7 @@ final class AimResponseTest extends TestCase{
 		yield "sliding past a stationary interval" => ["slow start", true];
 		yield "smoothed pursuit" => ["momentum", true];
 		yield "change after calibration" => ["unstable", false];
+		yield "quiet second window" => ["quiet", true];
 		yield "spaced hits" => ["spaced", true];
 		yield "disconnected bursts" => ["separate", false];
 		yield "one way" => ["one way", true];
@@ -59,7 +60,7 @@ final class AimResponseTest extends TestCase{
 		$reports = 0;
 		$lastProbe = 0;
 		$bursts = $case === "bursts" || $case === "noisy bursts";
-		$duration = $interval > 5 ? 72 : ($bursts || $case === "slow start" ? 75 : 50);
+		$duration = $case === "quiet" ? 75 : ($interval > 5 ? 72 : ($bursts || $case === "slow start" ? 75 : 50));
 		for($tick = 0; $tick <= $duration; ++$tick){
 			$time = 4_000_000_000 + $tick * ($case === "compressed" ? 20_000_000 : 50_000_000);
 			if($case === "triples" || $case === "noisy triples"){
@@ -97,6 +98,9 @@ final class AimResponseTest extends TestCase{
 				$desired += ($case === "unstable" && $tick % 20 >= 10 ? 0.15 : 0.56) * $turn;
 			}
 			$turn = $case === "steady" ? 0.15 : round($desired / 0.15) * 0.15;
+			if($case === "quiet" && $tick > 25 && $tick <= 50){
+				$turn = 0.0;
+			}
 			$yaw += $turn;
 			if($case === "pending"){
 				$latency->getTransactions()->recordActor(7, new Vector3(0, 64, 3 + $tick * 0.02));
@@ -120,7 +124,17 @@ final class AimResponseTest extends TestCase{
 					if($case === "momentum"){
 						self::assertStringContainsString("momentum", $check->getMeasurement());
 					}
+					if($case === "quiet"){
+						self::assertGreaterThan(50, $tick);
+					}
 					++$reports;
+				}
+				$preview = $check->takePreview();
+				if($case === "quiet" && $tick === 25){
+					self::assertStringContainsString("first match", $preview ?? "");
+				}
+				if($case === "high ping" || $case === "missing" || $case === "steady"){
+					self::assertNull($preview);
 				}
 			}
 		}

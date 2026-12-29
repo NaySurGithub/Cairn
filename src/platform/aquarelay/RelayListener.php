@@ -95,7 +95,7 @@ final class RelayListener implements Listener{
 		$this->violations = new ViolationPolicy(
 			fn() : CairnConfig => $this->config,
 			function(string $player, string $check, int $level, string $detail) : void{
-				$message = "$player failed $check (VL $level)";
+				$message = $level === 0 ? "$player preliminary $check" : "$player failed $check (VL $level)";
 				if($detail !== ""){
 					$message .= " " . $detail;
 				}

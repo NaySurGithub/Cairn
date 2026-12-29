@@ -83,7 +83,7 @@ final class Chat{
 	}
 
 	public static function alert(string $player, string $check, int $level, string $detail) : string{
-		return self::heading($player) . "  " . self::check($check) . "  " . self::level($level) .
+		return self::heading($player) . "  " . self::check($check) . "  " . ($level === 0 ? F::YELLOW . "Preliminary" : self::level($level)) .
 			($detail === "" ? "" : self::DIVIDER . F::GRAY . $detail) . F::RESET;
 	}
 }

@@ -235,6 +235,13 @@ for repeated abrupt stops on target. A single unusual turn never triggers
 an alert. Use `/cairn info <player>` to see the input mode, estimated step
 and hit counters. Keep automatic actions disabled while reviewing real play.
 
+With `alert: 1`, staff can receive a **Preliminary** notice from the second
+attack on the same target. Cairn needs at least four consecutive turns.
+It estimates the fraction of the aiming error corrected on the first half
+and tests that prediction on the rest. The first matching full window also
+produces a notice. Neither notice adds VL, cancels a hit or kicks a player.
+A quiet window leaves the first match pending for up to 60 input ticks.
+
 The response check compares horizontal turns with the signed angle to the
 acknowledged target between attacks. It fits a gain and offset at delays
 of zero to three input ticks. After a rejected fit, Cairn retries the latest

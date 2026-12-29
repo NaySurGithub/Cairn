@@ -30,6 +30,11 @@ final class ViolationPolicy{
 		private \Closure $debug
 	){}
 
+	public function preview(PlayerView $player, string $check, string $detail) : void{
+		($this->debug)($player->getName() . " preliminary $check " . $detail);
+		($this->alert)($player->getName(), $check, 0, $detail);
+	}
+
 	/** Returns whether the caller should cancel the action. */
 	public function handle(PlayerView $player, PlayerSession $session, string $check, CheckConfig $rules, int $nowNs, string $detail = "") : bool{
 		$config = ($this->config)();
