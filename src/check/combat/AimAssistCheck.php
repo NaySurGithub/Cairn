@@ -39,6 +39,7 @@ final class AimAssistCheck{
 	private ?int $mode = null;
 	private int $tick = 0;
 	private int $inputNs = 0;
+	private ?int $clientTick = null;
 	private float $yaw = 0.0;
 	private float $pitch = 0.0;
 	private float $x = 0.0;
@@ -130,7 +131,7 @@ final class AimAssistCheck{
 		$this->centredHits = $this->preciseStops = 0;
 	}
 
-	public function recordInput(int $tick, int $mode, float $yaw, float $pitch, Vector3 $position, int $nowNs, ?LatencyTracker $latency = null) : void{
+	public function recordInput(int $tick, int $mode, float $yaw, float $pitch, Vector3 $position, int $nowNs, ?LatencyTracker $latency = null, ?int $clientTick = null) : void{
 		$turned = $yaw !== $this->yaw || $pitch !== $this->pitch;
 		if(!is_finite($yaw) || !is_finite($pitch) || abs($pitch) >= 89.9 ||
 			!is_finite($position->x) || !is_finite($position->y) || !is_finite($position->z)){
@@ -173,6 +174,10 @@ final class AimAssistCheck{
 				}
 			}
 		}
+		if($clientTick !== null && $this->clientTick !== null && $clientTick !== $this->clientTick + 1){
+			$this->response?->reset("client tick gap");
+		}
+		$this->clientTick = $clientTick;
 		if($latency !== null){
 			$this->response?->input($tick, $yaw, $position, $nowNs, $latency);
 		}

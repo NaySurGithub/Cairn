@@ -22,6 +22,12 @@ use function sin;
 final class AimResponseTest extends TestCase{
 	/** @return iterable<string, array{string, bool}> */
 	public static function traces() : iterable{
+		yield "consecutive inputs delivered together" => ["grouped", true];
+		yield "pending movement in a batch" => ["pending", false];
+		yield "three inputs per batch" => ["triples", true];
+		yield "irregular aim in batches" => ["noisy triples", false];
+		yield "compressed clock" => ["compressed", false];
+		yield "missing client tick" => ["client gap", false];
 		yield "short bursts retain valid segments" => ["bursts", true];
 		yield "short bursts with inconsistent turns" => ["noisy bursts", false];
 		yield "sliding past a stationary interval" => ["slow start", true];
@@ -30,7 +36,7 @@ final class AimResponseTest extends TestCase{
 		yield "spaced hits" => ["spaced", true];
 		yield "disconnected bursts" => ["separate", false];
 		yield "one way" => ["one way", true];
-		foreach(["immediate", "one tick", "delayed", "variable", "steady", "missing", "high ping", "grouped", "switch", "gap", "one window"] as $case){
+		foreach(["immediate", "one tick", "delayed", "variable", "steady", "missing", "high ping", "switch", "gap", "one window"] as $case){
 			yield $case => [$case, $case === "immediate" || $case === "one tick"];
 		}
 	}
@@ -51,11 +57,16 @@ final class AimResponseTest extends TestCase{
 		};
 		$errors = [];
 		$reports = 0;
+		$lastProbe = 0;
 		$bursts = $case === "bursts" || $case === "noisy bursts";
 		$duration = $interval > 5 ? 72 : ($bursts || $case === "slow start" ? 75 : 50);
 		for($tick = 0; $tick <= $duration; ++$tick){
-			$time = 4_000_000_000 + $tick * 50_000_000;
-			if($tick % 10 === 0 && $case !== "missing"){
+			$time = 4_000_000_000 + $tick * ($case === "compressed" ? 20_000_000 : 50_000_000);
+			if($case === "triples" || $case === "noisy triples"){
+				$time -= ($tick % 3) * 50_000_000;
+			}
+			if($time - $lastProbe >= 500_000_000 && $case !== "missing"){
+				$lastProbe = $time;
 				$id = $latency->beginProbe($time - ($case === "high ping" ? 2_000_000_000 : 50_000_000));
 				self::assertNotNull($id);
 				self::assertTrue($latency->acknowledge($id, $time));
@@ -77,7 +88,7 @@ final class AimResponseTest extends TestCase{
 				"one tick" => 1,
 				default => 0
 			};
-			$gain = $case === "variable" || $case === "noisy bursts" ? 0.42 + 0.19 * sin($tick * 1.8) : 0.42;
+			$gain = $case === "noisy triples" || $case === "variable" || $case === "noisy bursts" ? 0.42 + 0.19 * sin($tick * 1.8) : 0.42;
 			if($case === "one window" && $tick > 25){
 				$gain = 0.8;
 			}
@@ -87,11 +98,15 @@ final class AimResponseTest extends TestCase{
 			}
 			$turn = $case === "steady" ? 0.15 : round($desired / 0.15) * 0.15;
 			$yaw += $turn;
-			if(($case === "grouped" && $tick % 5 === 2) || ($bursts && $tick % 13 === 7)){
+			if($case === "pending"){
+				$latency->getTransactions()->recordActor(7, new Vector3(0, 64, 3 + $tick * 0.02));
+			}
+			if((($case === "grouped" || $case === "pending") && $tick % 5 === 2) || ($bursts && $tick % 13 === 7)){
 				$time -= 49_000_000;
 			}
 			$sequence = $case === "gap" && $tick >= 26 ? $tick + 1 : $tick;
-			$check->recordInput($sequence, Input::MODE_MOUSE_KEYBOARD, $yaw < 0 ? $yaw + 360 : $yaw, 6, $eye, $time, $latency);
+			$clientTick = $case === "client gap" && $tick >= 26 ? $tick + 1 : $tick;
+			$check->recordInput($sequence, Input::MODE_MOUSE_KEYBOARD, $yaw < 0 ? $yaw + 360 : $yaw, 6, $eye, $time, $latency, $clientTick);
 			if($tick % $interval === 0){
 				if($case === "momentum" && $tick === 5){
 					self::assertSame("", $check->takeResponseTrace());
@@ -110,7 +125,7 @@ final class AimResponseTest extends TestCase{
 			}
 		}
 		if($bursts){
-			self::assertStringContainsString("6 skipped", $check->getResponseReport());
+			self::assertStringContainsString("0 skipped", $check->getResponseReport());
 		}
 		self::assertSame((int) $expected, $reports, $check->getResponseReport());
 	}

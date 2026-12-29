@@ -141,7 +141,7 @@ final class InputProcessor{
 			if($profile){
 				$startNs = hrtime(true);
 			}
-			$aim->recordInput($sequence, $input->mode, $input->yaw, $input->pitch, $input->position, $nowNs, $latency);
+			$aim->recordInput($sequence, $input->mode, $input->yaw, $input->pitch, $input->position, $nowNs, $latency, $input->tick);
 			if($profile){
 				$this->profiler->record(AimAssistCheck::NAME, hrtime(true) - $startNs);
 			}

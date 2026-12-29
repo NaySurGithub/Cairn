@@ -37,6 +37,8 @@ final class AimResponse{
 	private array $samples = [];
 	/** @var list<int> */
 	private array $ticks = [];
+	/** @var list<int> */
+	private array $arrivalNs = [];
 	private int $lastNs = 0;
 	private float $lastYaw = 0.0;
 	private ?float $bearing = null;
@@ -71,7 +73,7 @@ final class AimResponse{
 
 	private function clearWindow() : void{
 		$this->streak = $this->lastEvaluated = 0;
-		$this->samples = $this->ticks = $this->attacks = [];
+		$this->samples = $this->ticks = $this->arrivalNs = $this->attacks = [];
 		$this->errors = $this->turns = [];
 	}
 
@@ -136,10 +138,6 @@ final class AimResponse{
 			$this->clearWindow();
 			$this->firstTick = $tick;
 		}
-		if($elapsed < 10_000_000 || $elapsed > 120_000_000){
-			$this->skip("input timing");
-			return;
-		}
 		$sent = $latency->getLastConfirmedSendNs($nowNs);
 		if($sent === null || $nowNs - $sent > 850_000_000 || $latency->getRttNs($nowNs) > 300_000_000 || $latency->getJitterNs($nowNs) > 80_000_000){
 			$this->reset("uncertain ACK");
@@ -147,8 +145,13 @@ final class AimResponse{
 		}
 		$queue = $latency->getTransactions();
 		$point = $queue->getConfirmed()->getActorPosition($this->target);
-		if($point === null || $queue->getSentActor($this->target) === null){
+		$latest = $queue->getSentActor($this->target);
+		if($point === null || $latest === null){
 			$this->reset("missing actor");
+			return;
+		}
+		if(($elapsed < 10_000_000 || $elapsed > 120_000_000) && $latest->distanceSquared($point) > 0.0001){
+			$this->skip("pending target movement");
 			return;
 		}
 		$x = $point->x - $eye->x;
@@ -175,6 +178,7 @@ final class AimResponse{
 			$this->samples[] = count($this->turns);
 		}
 		$this->ticks[] = $tick;
+		$this->arrivalNs[] = $nowNs;
 		$this->errors[] = $error;
 		$this->turns[] = $turn;
 	}
@@ -189,7 +193,15 @@ final class AimResponse{
 		$previous = $this->previousGain;
 		$this->previousGain = null;
 		$this->status = "sampled";
-		$start = $this->ticks[$indices[0] - self::MAX_DELAY];
+		//the transport can deliver several consecutive client ticks in one batch
+		$first = $indices[0] - self::MAX_DELAY;
+		$lastIndex = $indices[self::WINDOW - 1];
+		$start = $this->ticks[$first];
+		$duration = $this->arrivalNs[$lastIndex] - $this->arrivalNs[$first];
+		if(abs($duration - ($this->ticks[$lastIndex] - $start) * 50_000_000) > 200_000_000){
+			$this->lastFit = "irregular window timing";
+			return null;
+		}
 		$attacks = 0;
 		//Count the attack that established the target before the first sampled turn only once.
 		foreach($this->attacks as $tick){
