@@ -29,8 +29,27 @@ final class ViolationTest extends TestCase{
 		self::assertSame(1, $tracker->record(100));
 	}
 
-	public function testAlertsAndEscalationAreIndependent() : void{
+	public function testDefaultAlertsShowEveryLevelEvenInOneTick() : void{
 		$config = CairnConfig::fromArray(Environment::settings());
+		$sessions = new SessionManager($config);
+		$staff = new SimulatedPlayer("Staff");
+		$staff->grants = ["cairn.command.alerts"];
+		$sessions->add($staff)->toggleAlerts();
+		$player = new SimulatedPlayer("Test");
+		$session = $sessions->add($player);
+		$logger = $this->createMock(\Logger::class);
+		$logger->expects(self::exactly(23))->method("debug");
+		$handler = new ViolationHandler($sessions, $logger);
+		for($level = 1; $level <= 23; ++$level){
+			$handler->handle($player, $session, "reach-a", $config->reach, 100);
+			self::assertCount($level, $staff->messages);
+		}
+	}
+
+	public function testAlertsAndEscalationAreIndependent() : void{
+		$data = Environment::settings();
+		$data["alert-cooldown"] = 5;
+		$config = CairnConfig::fromArray($data);
 		$sessions = new SessionManager($config);
 		$staff = new SimulatedPlayer("Staff");
 		$staff->grants = ["cairn.command.alerts"];

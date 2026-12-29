@@ -2,7 +2,8 @@
 profiling: false
 # Altay only. Respect damage already processed or cancelled by the server.
 restore-fall-damage: true
-alert-cooldown: 5
+# Show every violation above the alert threshold. Set a delay in seconds to suppress repeated alerts.
+alert-cooldown: 0
 kick-message: "Disconnected by Cairn for repeated violations."
 
 checks:
