@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 namespace cairn\check\combat;
 
+use cairn\core\combat\AimResponse;
 use cairn\core\combat\Angle;
 use cairn\core\combat\HorizontalTracking;
 use cairn\core\combat\RotationGcd;
+use cairn\core\network\LatencyTracker;
 use cairn\core\state\Actor;
 use cairn\core\state\Input;
 use pocketmine\math\Vector3;
@@ -28,6 +30,7 @@ final class AimAssistCheck{
 	private const GAMEPAD_PITCH_SCALE = 0.7;
 
 	private RotationGcd $gcd;
+	private ?AimResponse $response = null;
 	private HorizontalTracking $horizontal;
 	private HorizontalTracking $centre;
 	private string $measurement = "";
@@ -107,7 +110,12 @@ final class AimAssistCheck{
 			$this->offGridTurns, $this->matchedHits, $this->attacks, $this->confirmedHits, $this->horizontal->getHits(), $this->centre->getHits(), $this->trackingAlerts);
 	}
 
+	public function getResponseReport() : string{
+		return $this->response?->getReport() ?? "waiting for confirmed target";
+	}
+
 	private function resetTracking() : void{
+		$this->response?->reset();
 		$this->clearTarget();
 		$this->horizontal->reset();
 		$this->centre->reset();
@@ -118,7 +126,7 @@ final class AimAssistCheck{
 		$this->centredHits = $this->preciseStops = 0;
 	}
 
-	public function recordInput(int $tick, int $mode, float $yaw, float $pitch, Vector3 $position, int $nowNs) : void{
+	public function recordInput(int $tick, int $mode, float $yaw, float $pitch, Vector3 $position, int $nowNs, ?LatencyTracker $latency = null) : void{
 		$turned = $yaw !== $this->yaw || $pitch !== $this->pitch;
 		if(!is_finite($yaw) || !is_finite($pitch) || abs($pitch) >= 89.9 ||
 			!is_finite($position->x) || !is_finite($position->y) || !is_finite($position->z)){
@@ -160,6 +168,9 @@ final class AimAssistCheck{
 					$this->irregularTick = $tick;
 				}
 			}
+		}
+		if($latency !== null){
+			$this->response?->input($tick, $yaw, $position, $nowNs, $latency);
 		}
 		if($this->targetId !== null){
 			//a steady turn can stay centred without any adjustment between attacks
@@ -205,12 +216,15 @@ final class AimAssistCheck{
 		$this->irregularTick = null;
 
 		$tracking = $axis = false;
+		$response = null;
 		if($position !== null && is_finite($position->y)){
 			++$this->confirmedHits;
 			$dx = $position->x - $this->x;
 			$dz = $position->z - $this->z;
 			$distanceSquared = $dx * $dx + $dz * $dz;
 			if($distanceSquared >= 0.25 && $distanceSquared <= 64.0){
+				$this->response ??= new AimResponse();
+				$response = $this->response->attack($target->id, $this->tick, $this->yaw, $nowNs);
 				$tracking = $this->horizontal->record($target->id, $target->size->getWidth(), $dx, $dz, $this->yaw, $this->pitch, $this->tick);
 				$axis = $this->checkTarget($target, $position, $dx, $dz, $distanceSquared);
 			}else{
@@ -219,9 +233,9 @@ final class AimAssistCheck{
 		}else{
 			$this->resetTracking();
 		}
-		if($tracking || $axis || $gridViolation || $this->centredHits >= 5 || $this->preciseStops >= 4){
+		if($response !== null || $tracking || $axis || $gridViolation || $this->centredHits >= 5 || $this->preciseStops >= 4){
 			++$this->trackingAlerts;
-			$this->measurement = match(true){
+			$this->measurement = $response ?? match(true){
 				$axis => "7 horizontal centre corrections",
 				$tracking => "5 hitbox edge corrections",
 				$gridViolation => $this->irregularHits . " off-grid hits",

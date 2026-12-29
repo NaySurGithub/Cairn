@@ -134,14 +134,14 @@ final class InputProcessor{
 		$reach?->recordInput($frame);
 		$aim = $session->getAimAssist();
 		if($aim !== null){
-			if(!$usingItemKnown || $player->isUsingItem()){
+			if(!$usingItemKnown || $player->isUsingItem() || $session->hasCustomCamera()){
 				$aim->reset();
 				return $cancel;
 			}
 			if($profile){
 				$startNs = hrtime(true);
 			}
-			$aim->recordInput($sequence, $input->mode, $input->yaw, $input->pitch, $input->position, $nowNs);
+			$aim->recordInput($sequence, $input->mode, $input->yaw, $input->pitch, $input->position, $nowNs, $latency);
 			if($profile){
 				$this->profiler->record(AimAssistCheck::NAME, hrtime(true) - $startNs);
 			}

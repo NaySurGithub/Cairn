@@ -235,6 +235,16 @@ for repeated abrupt stops on target. A single unusual turn never triggers
 an alert. Use `/cairn info <player>` to see the input mode, estimated step
 and hit counters. Keep automatic actions disabled while reviewing real play.
 
+The response check compares horizontal turns with the signed angle to the
+acknowledged target between attacks. It fits a gain and offset at delays
+of zero to three input ticks. Two separate windows must agree on a short
+delay and a similar gain, with repeated acceleration, braking and changes
+of direction. Irregular input timing, missing positions or uncertain ACKs
+discard the evidence. The fitted delay describes the samples, not a
+measurement of human reaction time. These thresholds are experimental.
+Altay shows the last fit and tracking status in the Response row of
+`/cairn info <player>`.
+
 ## Block breaking
 
 ### Nuker A

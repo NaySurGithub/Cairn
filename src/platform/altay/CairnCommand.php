@@ -80,6 +80,7 @@ final class CairnCommand{
 				if(($aim = $session->getAimAssist()) !== null){
 					Chat::send($sender, Chat::row("Aim", $aim->getReport(), F::LIGHT_PURPLE));
 					Chat::send($sender, Chat::row("Tracking", $aim->getTrackingReport(), F::LIGHT_PURPLE));
+					Chat::send($sender, Chat::row("Response", $aim->getResponseReport(), F::LIGHT_PURPLE));
 				}
 				if(($aura = $session->getKillAura()) !== null){
 					Chat::send($sender, Chat::row("KillAura A", $aura->getReport(), F::MATERIAL_RESIN));

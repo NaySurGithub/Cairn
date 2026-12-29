@@ -1,0 +1,72 @@
+<?php
+
+declare(strict_types=1);
+
+namespace cairn\tests\check\combat;
+
+use cairn\check\combat\AimAssistCheck;
+use cairn\core\network\LatencyTracker;
+use cairn\core\state\Actor;
+use cairn\core\state\Input;
+use cairn\core\state\Size;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\TestCase;
+use pocketmine\math\Vector3;
+use function atan2;
+use function rad2deg;
+use function round;
+use function sin;
+
+final class AimResponseTest extends TestCase{
+	/** @return iterable<string, array{string, bool}> */
+	public static function traces() : iterable{
+		foreach(["immediate", "one tick", "delayed", "variable", "steady", "missing", "high ping", "grouped", "switch", "gap", "one window"] as $case){
+			yield $case => [$case, $case === "immediate" || $case === "one tick"];
+		}
+	}
+
+	#[DataProvider("traces")]
+	public function testResponseToRelativeMotion(string $case, bool $expected) : void{
+		$target = new Actor(7, new Size(1.9, 0.6), 0);
+		$point = new Vector3(0, 64, 3);
+		$latency = new LatencyTracker();
+		$latency->getTransactions()->recordActor(7, $point);
+		$check = new AimAssistCheck();
+		$yaw = 2.4;
+		$errors = [];
+		$reports = 0;
+		for($tick = 0; $tick <= 50; ++$tick){
+			$time = 4_000_000_000 + $tick * 50_000_000;
+			if($tick % 10 === 0 && $case !== "missing"){
+				$id = $latency->beginProbe($time - ($case === "high ping" ? 2_000_000_000 : 50_000_000));
+				self::assertNotNull($id);
+				self::assertTrue($latency->acknowledge($id, $time));
+			}
+			$eye = new Vector3(0.55 * sin($tick * 0.26) + 0.09 * sin($tick * 0.63), 65.62, 0);
+			$errors[] = rad2deg(atan2($eye->x, 3.0)) - $yaw + 2.4;
+			$delay = match($case){
+				"delayed" => 3,
+				"one tick" => 1,
+				default => 0
+			};
+			$gain = $case === "variable" ? 0.42 + 0.19 * sin($tick * 1.8) : 0.42;
+			if($case === "one window" && $tick > 25){
+				$gain = 0.8;
+			}
+			$yaw += $case === "steady" ? 0.15 : round(($errors[$tick - $delay] ?? 0.0) * $gain / 0.15) * 0.15;
+			if($case === "grouped" && $tick % 5 === 2){
+				$time -= 49_000_000;
+			}
+			$sequence = $case === "gap" && $tick >= 26 ? $tick + 1 : $tick;
+			$check->recordInput($sequence, Input::MODE_MOUSE_KEYBOARD, $yaw < 0 ? $yaw + 360 : $yaw, 6, $eye, $time, $latency);
+			if($tick % 5 === 0){
+				$actor = $case === "switch" && $tick === 25 ? new Actor(8, $target->size, 0) : $target;
+				if($check->recordAttack($actor, $case === "missing" ? null : $point, $time)){
+					self::assertStringContainsString("repeated aim response", $check->getMeasurement());
+					++$reports;
+				}
+			}
+		}
+		self::assertSame((int) $expected, $reports, $check->getResponseReport());
+	}
+}

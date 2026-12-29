@@ -41,21 +41,22 @@ final class CairnCommandTest extends TestCase{
 		self::assertSame("  ACK / 0 pending / 0 expired", F::clean($staff->messages[4]));
 		self::assertStringContainsString("Aim / unknown / step learning", F::clean($staff->messages[5]));
 		self::assertStringContainsString("Tracking / 0 off-grid turns", F::clean($staff->messages[6]));
-		self::assertStringContainsString("KillAura A / 0 measured", F::clean($staff->messages[7]));
-		self::assertStringContainsString("Hitbox A / 0 measured", F::clean($staff->messages[8]));
-		self::assertStringContainsString("AutoClicker A / 0/40 intervals", F::clean($staff->messages[9]));
-		self::assertStringContainsString("Reach A / unknown", F::clean($staff->messages[10]));
-		self::assertStringContainsString("Movement / 0 samples", F::clean($staff->messages[11]));
-		self::assertStringContainsString("0 setbacks", $staff->messages[12]);
-		self::assertStringContainsString("Velocity / A no sample", F::clean($staff->messages[13]));
-		self::assertStringContainsString("Kept previous settings", $staff->messages[14]);
+		self::assertStringContainsString("Response / waiting for confirmed target", F::clean($staff->messages[7]));
+		self::assertStringContainsString("KillAura A / 0 measured", F::clean($staff->messages[8]));
+		self::assertStringContainsString("Hitbox A / 0 measured", F::clean($staff->messages[9]));
+		self::assertStringContainsString("AutoClicker A / 0/40 intervals", F::clean($staff->messages[10]));
+		self::assertStringContainsString("Reach A / unknown", F::clean($staff->messages[11]));
+		self::assertStringContainsString("Movement / 0 samples", F::clean($staff->messages[12]));
+		self::assertStringContainsString("0 setbacks", $staff->messages[13]);
+		self::assertStringContainsString("Velocity / A no sample", F::clean($staff->messages[14]));
+		self::assertStringContainsString("Kept previous settings", $staff->messages[15]);
 		self::assertTrue($command->execute($staff, ["alerts"]));
-		self::assertStringContainsString(F::GREEN . "ON", $staff->messages[15]);
+		self::assertStringContainsString(F::GREEN . "ON", $staff->messages[16]);
 		self::assertTrue($sessions->get($staff)?->hasAlerts());
 		self::assertTrue($command->execute($staff, ["info"]));
-		self::assertStringContainsString("Commands", $staff->messages[16]);
+		self::assertStringContainsString("Commands", $staff->messages[17]);
 		self::assertTrue($command->execute($staff, ["unknown"]));
-		self::assertStringContainsString("/cairn info <player>", $staff->messages[23]);
+		self::assertStringContainsString("/cairn info <player>", $staff->messages[24]);
 	}
 
 	public function testProfiler() : void{
