@@ -42,10 +42,14 @@ final class HorizontalTracking{
 			return false;
 		}
 		$bearing = rad2deg(atan2(-$nearX, $nearZ));
+		return $this->recordBearing($id, $x, $z, $yaw, $pitch, $tick, $bearing, 0.35, 5);
+	}
+
+	public function recordBearing(int $id, float $x, float $z, float $yaw, ?float $pitch, int $tick, float $bearing, float $tolerance, int $required) : bool{
 		$error = Angle::distance($yaw, $bearing);
-		if($error > 0.35 || $this->targetId !== $id || abs($pitch - $this->pitch) > 0.001 || $tick - $this->lastTurnTick > 60){
+		if($error > $tolerance || $this->targetId !== $id || ($pitch !== null && abs($pitch - $this->pitch) > 0.001) || $tick - $this->lastTurnTick > 60){
 			$this->reset();
-			if($error > 0.35){
+			if($error > $tolerance){
 				return false;
 			}
 		}else{
@@ -66,11 +70,11 @@ final class HorizontalTracking{
 		}
 		$this->targetId = $id;
 		$this->yaw = $yaw;
-		$this->pitch = $pitch;
+		$this->pitch = $pitch ?? 0.0;
 		$this->bearing = $bearing;
 		$this->x = $x;
 		$this->z = $z;
 		$this->lastTurnTick = $tick;
-		return $this->hits >= 5;
+		return $this->hits >= $required;
 	}
 }

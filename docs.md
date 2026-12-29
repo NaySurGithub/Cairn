@@ -223,7 +223,11 @@ samples agree and looks for repeated deviations near hits. It also checks
 how closely the crosshair tracks a target as either player or mob moves, using
 positions covered by the attacker's replies. Horizontal tracking counts a
 correction when it brings the crosshair closer to the hitbox than both a
-fixed view and continuing the previous turn at the same speed. Centering
+fixed view and continuing the previous turn at the same speed. A separate
+counter requires seven corrections within 0.08 degrees of the horizontal
+centre while the ray stays within the target's height. Pitch can change.
+A matching client attack during damage immunity still counts, at most
+once per input. The alert includes the reason for the detection. Centering
 also requires a change in angular speed. During a mouse sensitivity change,
 Cairn tries the spacing between distinct turns to recover very small steps
 or turns with many mouse counts. Controller inputs are checked

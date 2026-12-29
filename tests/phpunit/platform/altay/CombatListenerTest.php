@@ -134,6 +134,8 @@ final class CombatListenerTest extends TestCase{
 			$combat->onAttack($event);
 			$combat->onAttack($event);
 		}
+		self::assertStringContainsString("0/4 matched", $session->getAimAssist()?->getTrackingReport() ?? "");
+		self::assertNull($session->getLastTargetId());
 		self::assertStringContainsString("3/40 intervals", $session->getAutoClicker()?->getReport() ?? "");
 		self::assertSame($acknowledge ? ["kill-aura-a" => 1] : [], $session->getLevels(hrtime(true)));
 	}

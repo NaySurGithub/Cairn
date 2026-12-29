@@ -29,6 +29,8 @@ final class AimAssistCheck{
 
 	private RotationGcd $gcd;
 	private HorizontalTracking $horizontal;
+	private HorizontalTracking $centre;
+	private string $measurement = "";
 	private int $confirmedHits = 0;
 	private int $trackingAlerts = 0;
 	private ?int $mode = null;
@@ -66,18 +68,18 @@ final class AimAssistCheck{
 	public function __construct(){
 		$this->gcd = new RotationGcd();
 		$this->horizontal = new HorizontalTracking();
+		$this->centre = new HorizontalTracking();
 	}
 
 	public function reset() : void{
 		$this->mode = null;
 		$this->gcd->reset();
-		$this->horizontal->reset();
 		$this->pendingHit = false;
 		$this->attackTick = $this->irregularTick = $this->lastIrregularHit = null;
 		$this->turnSquared = 0.0;
 		$this->stopped = false;
 		$this->irregularHits = 0;
-		$this->clearTarget();
+		$this->resetTracking();
 	}
 
 	public function getReport() : string{
@@ -96,9 +98,19 @@ final class AimAssistCheck{
 			$mode, $grid, $this->irregularHits, $this->centredHits, $this->preciseStops);
 	}
 
+	public function getMeasurement() : string{
+		return $this->measurement;
+	}
+
 	public function getTrackingReport() : string{
-		return sprintf("%d off-grid turns, %d/%d matched, %d confirmed, %d horizontal, %d alerts",
-			$this->offGridTurns, $this->matchedHits, $this->attacks, $this->confirmedHits, $this->horizontal->getHits(), $this->trackingAlerts);
+		return sprintf("%d off-grid turns, %d/%d matched, %d confirmed, %d horizontal, %d axis, %d alerts",
+			$this->offGridTurns, $this->matchedHits, $this->attacks, $this->confirmedHits, $this->horizontal->getHits(), $this->centre->getHits(), $this->trackingAlerts);
+	}
+
+	private function resetTracking() : void{
+		$this->clearTarget();
+		$this->horizontal->reset();
+		$this->centre->reset();
 	}
 
 	private function clearTarget() : void{
@@ -108,7 +120,7 @@ final class AimAssistCheck{
 
 	public function recordInput(int $tick, int $mode, float $yaw, float $pitch, Vector3 $position, int $nowNs) : void{
 		$turned = $yaw !== $this->yaw || $pitch !== $this->pitch;
-		if(($turned && (!is_finite($yaw) || !is_finite($pitch) || abs($pitch) >= 89.9)) ||
+		if(!is_finite($yaw) || !is_finite($pitch) || abs($pitch) >= 89.9 ||
 			!is_finite($position->x) || !is_finite($position->y) || !is_finite($position->z)){
 			$this->reset();
 			return;
@@ -171,8 +183,7 @@ final class AimAssistCheck{
 		}
 		if($nowNs - $this->attackNs > self::MAX_ATTACK_GAP_NS || ($this->attackTick !== null && $this->tick - $this->attackTick > 60)){
 			$this->irregularHits = 0;
-			$this->clearTarget();
-			$this->horizontal->reset();
+			$this->resetTracking();
 		}
 		$this->attackNs = $nowNs;
 		$this->attackTick = $this->tick;
@@ -193,41 +204,44 @@ final class AimAssistCheck{
 		}
 		$this->irregularTick = null;
 
-		$tracking = false;
-		if($position !== null){
+		$tracking = $axis = false;
+		if($position !== null && is_finite($position->y)){
 			++$this->confirmedHits;
 			$dx = $position->x - $this->x;
 			$dz = $position->z - $this->z;
 			$distanceSquared = $dx * $dx + $dz * $dz;
 			if($distanceSquared >= 0.25 && $distanceSquared <= 64.0){
 				$tracking = $this->horizontal->record($target->id, $target->size->getWidth(), $dx, $dz, $this->yaw, $this->pitch, $this->tick);
-				$this->checkTarget($target, $position, $dx, $dz, $distanceSquared);
+				$axis = $this->checkTarget($target, $position, $dx, $dz, $distanceSquared);
 			}else{
-				$this->clearTarget();
-				$this->horizontal->reset();
+				$this->resetTracking();
 			}
 		}else{
-			$this->clearTarget();
-			$this->horizontal->reset();
+			$this->resetTracking();
 		}
-		if($tracking){
+		if($tracking || $axis || $gridViolation || $this->centredHits >= 5 || $this->preciseStops >= 4){
 			++$this->trackingAlerts;
-		}
-		if($tracking || $gridViolation || $this->centredHits >= 5 || $this->preciseStops >= 4){
+			$this->measurement = match(true){
+				$axis => "7 horizontal centre corrections",
+				$tracking => "5 hitbox edge corrections",
+				$gridViolation => $this->irregularHits . " off-grid hits",
+				$this->centredHits >= 5 => "5 fixed-height corrections",
+				default => "4 precise stops"
+			};
 			$this->irregularHits = 0;
-			$this->clearTarget();
-			$this->horizontal->reset();
+			$this->resetTracking();
 			return true;
 		}
 		return false;
 	}
 
-	private function checkTarget(Actor $target, Vector3 $position, float $dx, float $dz, float $distanceSquared) : void{
+	private function checkTarget(Actor $target, Vector3 $position, float $dx, float $dz, float $distanceSquared) : bool{
 		$yaw = rad2deg(atan2(-$dx, $dz));
 		$error = Angle::distance($this->yaw, $yaw);
 		if($error > 0.2){
 			$this->clearTarget();
-			return;
+			$this->centre->reset();
+			return false;
 		}
 
 		//compare the height where the view ray crosses the target's vertical axis
@@ -235,7 +249,8 @@ final class AimAssistCheck{
 		$height = $this->y - tan(deg2rad($this->pitch)) * sqrt($distanceSquared) - $feet;
 		if($height < 0.0 || $height > $target->size->getHeight()){
 			$this->clearTarget();
-			return;
+			$this->centre->reset();
+			return false;
 		}
 		if($this->targetId !== $target->id || abs($this->targetHeight - $height) > 0.025){
 			$this->clearTarget();
@@ -258,5 +273,8 @@ final class AimAssistCheck{
 		$this->targetHeight = $height;
 		$this->targetYaw = $yaw;
 		$this->targetPitch = $this->pitch;
+
+		//a horizontal correction can follow the centre while the player aims up or down independently
+		return $this->centre->recordBearing($target->id, $dx, $dz, $this->yaw, null, $this->tick, $yaw, 0.08, 7);
 	}
 }

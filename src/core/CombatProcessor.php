@@ -25,7 +25,8 @@ final class CombatProcessor{
 		}
 		$cancel = false;
 		//a hit during damage immunity is still a click. synthetic damage has no matching transaction
-		if($session->consumeAttack($target->id, $nowNs) && !$attacker->isSpectator() && !$attacker->isRiding()){
+		$clientAttack = $session->consumeAttack($target->id, $nowNs) && !$attacker->isSpectator() && !$attacker->isRiding();
+		if($clientAttack){
 			$clicks = $session->getAutoClicker();
 			$previous = $clicks?->getLastBlock();
 			if($clicks !== null && $clicks->recordAttack($target->id, $nowNs) &&
@@ -54,10 +55,12 @@ final class CombatProcessor{
 			$this->violations->handle($attacker, $session, ReachCheck::NAME, $config->reach, $nowNs, $reach->getMeasurement())){
 			$cancel = true;
 		}
-		if($alreadyCancelled){
+		if($alreadyCancelled && !$clientAttack){
 			return $cancel;
 		}
-		$session->recordAttack($target->id, $nowNs);
+		if(!$alreadyCancelled){
+			$session->recordAttack($target->id, $nowNs);
+		}
 		$aim = $session->getAimAssist();
 		if($aim !== null){
 			$probeNs = $session->getLatency()->getLastConfirmedSendNs($nowNs);
@@ -74,7 +77,7 @@ final class CombatProcessor{
 				}
 			}
 			if($aim->recordAttack($target, $position, $nowNs) &&
-				$this->violations->handle($attacker, $session, AimAssistCheck::NAME, $config->aimAssist, $nowNs)){
+				$this->violations->handle($attacker, $session, AimAssistCheck::NAME, $config->aimAssist, $nowNs, $aim->getMeasurement())){
 				$cancel = true;
 			}
 		}
