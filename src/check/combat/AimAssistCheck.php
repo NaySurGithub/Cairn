@@ -119,8 +119,8 @@ final class AimAssistCheck{
 		return $this->response?->getReport() ?? "waiting for confirmed target";
 	}
 
-	private function resetTracking() : void{
-		$this->response?->reset();
+	private function resetTracking(bool $engagementEnded = false) : void{
+		$this->response?->reset($engagementEnded ? "engagement ended" : "tracking reset", $engagementEnded);
 		$this->clearTarget();
 		$this->horizontal->reset();
 		$this->centre->reset();
@@ -203,7 +203,7 @@ final class AimAssistCheck{
 		}
 		if($nowNs - $this->attackNs > self::MAX_ATTACK_GAP_NS || ($this->attackTick !== null && $this->tick - $this->attackTick > 60)){
 			$this->irregularHits = 0;
-			$this->resetTracking();
+			$this->resetTracking(true);
 		}
 		$this->attackNs = $nowNs;
 		$this->attackTick = $this->tick;

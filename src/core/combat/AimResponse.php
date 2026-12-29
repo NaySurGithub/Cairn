@@ -42,6 +42,11 @@ final class AimResponse{
 	private int $lastNs = 0;
 	private float $lastYaw = 0.0;
 	private ?float $bearing = null;
+	private float $eyeX = 0.0;
+	private float $eyeZ = 0.0;
+	/** @var list<float> */
+	private array $strafe = [];
+	private ?StrafeTracking $tracking = null;
 	/** @var list<float> signed error before turning */
 	private array $errors = [];
 	/** @var list<float> */
@@ -60,10 +65,13 @@ final class AimResponse{
 		return $trace;
 	}
 
-	public function reset(string $reason = "tracking reset") : void{
+	public function reset(string $reason = "tracking reset", bool $keepMatches = false) : void{
 		$this->status = $reason;
 		if($this->trace !== null && $this->target !== null){
 			$this->trace .= " [" . $reason . "]";
+		}
+		if(!$keepMatches){
+			$this->tracking = null;
 		}
 		$this->target = null;
 		$this->bearing = null;
@@ -74,7 +82,7 @@ final class AimResponse{
 	private function clearWindow() : void{
 		$this->streak = $this->lastEvaluated = 0;
 		$this->samples = $this->ticks = $this->arrivalNs = $this->attacks = [];
-		$this->errors = $this->turns = [];
+		$this->errors = $this->turns = $this->strafe = [];
 	}
 
 	private function skip(string $reason) : void{
@@ -88,13 +96,13 @@ final class AimResponse{
 	}
 
 	public function getReport() : string{
-		return sprintf("%d/%d valid, %d skipped, %d windows, last: %s (%s)", min(self::WINDOW, count($this->samples)), self::WINDOW, $this->skipped, $this->windows, $this->lastFit, $this->status);
+		return sprintf("%d/%d valid, %d skipped, %d windows, last: %s (%s)", min(self::WINDOW, count($this->samples)), self::WINDOW, $this->skipped, $this->windows, $this->lastFit, $this->status) . ($this->tracking !== null ? ", " . $this->tracking->getReport() : "");
 	}
 
 	public function attack(int $id, int $tick, float $yaw, int $nowNs) : ?string{
 		if($this->target !== $id || $tick - $this->lastAttack > self::MAX_ATTACK_GAP){
 			if($this->target !== null){
-				$this->reset("target changed");
+				$this->reset("target changed", true);
 			}
 			$this->target = $id;
 			$this->firstTick = $tick;
@@ -131,7 +139,7 @@ final class AimResponse{
 		$this->lastYaw = $yaw;
 		$this->lastNs = $nowNs;
 		if($tick - $this->lastAttack > self::MAX_ATTACK_GAP || $elapsed < 0 || $elapsed > 250_000_000){
-			$this->reset("long gap");
+			$this->reset("long gap", $elapsed >= 0 && $elapsed <= 250_000_000);
 			return;
 		}
 		if($tick - $this->firstTick >= 80){
@@ -172,6 +180,11 @@ final class AimResponse{
 		if($this->trace !== null){
 			$this->trace .= sprintf(" %d/%.4f/%.4f", $tick, $error, $turn);
 		}
+		//hold the target fixed at its current confirmed position for both viewpoints
+		$strafe = $this->bearing === null ? 0.0 : self::wrap($bearing - rad2deg(atan2($this->eyeX - $point->x, $point->z - $this->eyeZ)));
+		$this->eyeX = $eye->x;
+		$this->eyeZ = $eye->z;
+		$this->strafe[] = abs($strafe) <= 15.0 ? $strafe : 0.0;
 		$this->bearing = $bearing;
 		//never compare an error before a skipped input with a turn after it
 		if(++$this->streak > self::MAX_DELAY){
@@ -258,6 +271,15 @@ final class AimResponse{
 		}
 		$residual = max(0.0, $variance * (1.0 - $best));
 		$this->lastFit = sprintf("R2 %.3f, gain %.3f, lag %d ticks, RMS %.3f deg", $best, $gain, $delay, sqrt($residual / $n));
+		$this->tracking ??= new StrafeTracking();
+		$strafe = $this->tracking->evaluate(
+			$indices, $this->ticks, $this->strafe, $this->errors, $this->turns, $this->lastNs,
+			$gain, $delay, $best, sqrt($residual / $n)
+		);
+		if($strafe !== null){
+			$this->status = "confirmed";
+			return $strafe;
+		}
 		$momentum = 0.0;
 		if($delay > 1 || $gain < 0.08 || $gain > 1.1 || $best < ($oneWay ? 0.99 : 0.97) || $residual > $n * 0.18 ** 2 || $residual > $inertia * 0.25){
 			$model = $this->fitMomentum($indices);

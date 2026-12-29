@@ -241,12 +241,25 @@ of zero to three input ticks. After a rejected fit, Cairn retries the latest
 20 valid samples once at least four more arrive. A match consumes its
 samples. Two independent matches must agree on a short delay and a similar
 gain, with repeated acceleration and braking. One-way turns require a
-stronger fit and more speed variation. Brief timing interruptions restart
-the three-tick lag history without discarding earlier valid segments.
-Missing positions, target switches and uncertain ACKs clear the evidence. The fitted delay describes the samples, not a
+stronger fit and more speed variation. Batched inputs retain their client tick order.
+Cairn compares the elapsed time across the window with the client clock.
+Missing positions, target switches and uncertain ACKs interrupt sampling. The fitted delay describes the samples, not a
 measurement of human reaction time. These thresholds are experimental.
 Altay shows the last fit and tracking status in the Response row of
 `/cairn info <player>`.
+
+AimAssist A also measures how the attacker compensates for lateral movement.
+It compares two eye positions against the same acknowledged target position,
+counts turns that cross the target centre by more than 0.3 degrees, and
+measures angular jerk relative to turn speed. A reversal is timed from
+the change in lateral direction to the first camera turn in that direction.
+This includes anticipation of the player's own movement.
+
+The strafe alert requires three non-overlapping matches with similar gain,
+jerk and reversal delay. Only completed matches carry across targets, for
+up to ten seconds between matches. A missing actor or uncertain ACK clears
+them. The Response row shows the latest measurements. With profiling enabled,
+debug logs also include signed errors and turns in degrees for each attack.
 
 ## Block breaking
 
