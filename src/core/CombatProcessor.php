@@ -76,7 +76,12 @@ final class CombatProcessor{
 					}
 				}
 			}
-			if($aim->recordAttack($target, $position, $nowNs) &&
+			$flag = $aim->recordAttack($target, $position, $nowNs);
+			if($this->profiler->isEnabled()){
+				($this->debug)($attacker->getName() . " aim target=" . $target->id . ($position === null ? " unconfirmed " : " confirmed ") .
+					$aim->getResponseReport() . " tick/error/turn" . $aim->takeResponseTrace());
+			}
+			if($flag &&
 				$this->violations->handle($attacker, $session, AimAssistCheck::NAME, $config->aimAssist, $nowNs, $aim->getMeasurement())){
 				$cancel = true;
 			}

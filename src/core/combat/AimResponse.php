@@ -18,7 +18,10 @@ use function sprintf;
 use function sqrt;
 
 final class AimResponse{
-	private const WINDOW = 20;
+	//Damage immunity alone can separate two observed hits by ten ticks.
+	private const MAX_ATTACK_GAP = 16;
+	private const HALF_WINDOW = 10;
+	private const WINDOW = 2 * self::HALF_WINDOW;
 	private const MAX_DELAY = 3;
 
 	private ?int $target = null;
@@ -43,12 +46,23 @@ final class AimResponse{
 	private array $turns = [];
 	private ?float $previousGain = null;
 	private int $previousDelay = 0;
+	private float $previousMomentum = 0.0;
+	private ?string $trace = null;
 	private int $windows = 0;
 	private string $lastFit = "learning";
 	private string $status = "waiting";
 
+	public function takeTrace() : string{
+		$trace = $this->trace ?? "";
+		$this->trace = "";
+		return $trace;
+	}
+
 	public function reset(string $reason = "tracking reset") : void{
 		$this->status = $reason;
+		if($this->trace !== null && $this->target !== null){
+			$this->trace .= " [" . $reason . "]";
+		}
 		$this->target = null;
 		$this->bearing = null;
 		$this->clearWindow();
@@ -64,6 +78,9 @@ final class AimResponse{
 	private function skip(string $reason) : void{
 		++$this->skipped;
 		$this->status = $reason;
+		if($this->trace !== null && $this->target !== null){
+			$this->trace .= " [" . $reason . "]";
+		}
 		$this->bearing = null;
 		$this->streak = 0;
 	}
@@ -73,7 +90,7 @@ final class AimResponse{
 	}
 
 	public function attack(int $id, int $tick, float $yaw, int $nowNs) : ?string{
-		if($this->target !== $id || $tick - $this->lastAttack > 10){
+		if($this->target !== $id || $tick - $this->lastAttack > self::MAX_ATTACK_GAP){
 			if($this->target !== null){
 				$this->reset("target changed");
 			}
@@ -98,6 +115,7 @@ final class AimResponse{
 		if($this->previousGain !== null){
 			$this->lastMatch = $this->firstTick = $tick;
 			$this->clearWindow();
+			$this->attacks[] = $tick;
 		}
 		return $result;
 	}
@@ -110,7 +128,7 @@ final class AimResponse{
 		$lastYaw = $this->lastYaw;
 		$this->lastYaw = $yaw;
 		$this->lastNs = $nowNs;
-		if($tick - $this->lastAttack > 10 || $elapsed < 0 || $elapsed > 250_000_000){
+		if($tick - $this->lastAttack > self::MAX_ATTACK_GAP || $elapsed < 0 || $elapsed > 250_000_000){
 			$this->reset("long gap");
 			return;
 		}
@@ -148,6 +166,9 @@ final class AimResponse{
 			$this->skip("large displacement");
 			return;
 		}
+		if($this->trace !== null){
+			$this->trace .= sprintf(" %d/%.4f/%.4f", $tick, $error, $turn);
+		}
 		$this->bearing = $bearing;
 		//never compare an error before a skipped input with a turn after it
 		if(++$this->streak > self::MAX_DELAY){
@@ -170,8 +191,13 @@ final class AimResponse{
 		$this->status = "sampled";
 		$start = $this->ticks[$indices[0] - self::MAX_DELAY];
 		$attacks = 0;
+		//Count the attack that established the target before the first sampled turn only once.
 		foreach($this->attacks as $tick){
-			$attacks += (int) ($tick >= $start);
+			if($tick < $start){
+				$attacks = (int) ($start - $tick <= self::MAX_ATTACK_GAP);
+			}else{
+				++$attacks;
+			}
 		}
 		$n = count($indices);
 		$sum = $squares = $inertia = 0.0;
@@ -220,13 +246,78 @@ final class AimResponse{
 		}
 		$residual = max(0.0, $variance * (1.0 - $best));
 		$this->lastFit = sprintf("R2 %.3f, gain %.3f, lag %d ticks, RMS %.3f deg", $best, $gain, $delay, sqrt($residual / $n));
+		$momentum = 0.0;
 		if($delay > 1 || $gain < 0.08 || $gain > 1.1 || $best < ($oneWay ? 0.99 : 0.97) || $residual > $n * 0.18 ** 2 || $residual > $inertia * 0.25){
-			return null;
+			$model = $this->fitMomentum($indices);
+			if($model === null){
+				return null;
+			}
+			[$gain, $momentum, $delay] = $model;
 		}
-		$consistent = $previous !== null && $this->previousDelay === $delay && abs($gain - $previous) <= $previous * 0.2;
+		$consistent = $previous !== null && $this->previousDelay === $delay && abs($this->previousMomentum - $momentum) <= 0.1 && abs($gain - $previous) <= $previous * 0.2;
 		$this->status = $consistent ? "confirmed" : "first match";
 		$this->previousGain = $gain;
 		$this->previousDelay = $delay;
+		$this->previousMomentum = $momentum;
 		return $consistent ? "repeated aim response, " . $this->lastFit : null;
+	}
+
+	/**
+	 * Fit turn = gain * error + momentum * previous turn + bias on ten inputs.
+	 * The other ten must independently beat simply continuing the previous turn.
+	 *
+	 * @param list<int> $indices
+	 * @return array{float, float, int}|null
+	 */
+	private function fitMomentum(array $indices) : ?array{
+		$n = self::HALF_WINDOW;
+		for($lag = 0; $lag <= 1; ++$lag){
+			$x = $y = $z = $xx = $yy = $xy = $xz = $yz = 0.0;
+			for($j = 0; $j < $n; ++$j){
+				$i = $indices[$j];
+				$a = $this->errors[$i - $lag];
+				$b = $this->turns[$i - 1];
+				$c = $this->turns[$i];
+				$x += $a;
+				$y += $b;
+				$z += $c;
+				$xx += $a * $a;
+				$yy += $b * $b;
+				$xy += $a * $b;
+				$xz += $a * $c;
+				$yz += $b * $c;
+			}
+			$xx -= $x * $x / $n;
+			$yy -= $y * $y / $n;
+			$xy -= $x * $y / $n;
+			$xz -= $x * $z / $n;
+			$yz -= $y * $z / $n;
+			$det = $xx * $yy - $xy * $xy;
+			if($xx < 1.0 || $yy < 1.0 || $det < 0.08 * $xx * $yy){
+				continue;
+			}
+			$gain = ($xz * $yy - $yz * $xy) / $det;
+			$momentum = ($yz * $xx - $xz * $xy) / $det;
+			if($gain < 0.1 || $gain > 1.0 || $momentum < 0.15 || $momentum > 0.9){
+				continue;
+			}
+			$bias = ($z - $gain * $x - $momentum * $y) / $n;
+			$train = $test = $baseline = 0.0;
+			foreach($indices as $j => $i){
+				$last = $this->turns[$i - 1];
+				$error = $this->turns[$i] - ($gain * $this->errors[$i - $lag] + $momentum * $last + $bias);
+				if($j < $n){
+					$train += $error * $error;
+				}else{
+					$test += $error * $error;
+					$baseline += ($this->turns[$i] - $last) ** 2;
+				}
+			}
+			if($train <= $n * 0.12 ** 2 && $test <= $n * 0.12 ** 2 && $baseline >= 1.0 && $test <= $baseline * 0.1){
+				$this->lastFit = sprintf("gain %.3f, momentum %.3f, lag %d ticks, prediction RMS %.3f deg", $gain, $momentum, $lag, sqrt($test / $n));
+				return [$gain, $momentum, $lag];
+			}
+		}
+		return null;
 	}
 }

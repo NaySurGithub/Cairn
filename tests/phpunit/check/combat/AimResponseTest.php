@@ -25,6 +25,10 @@ final class AimResponseTest extends TestCase{
 		yield "short bursts retain valid segments" => ["bursts", true];
 		yield "short bursts with inconsistent turns" => ["noisy bursts", false];
 		yield "sliding past a stationary interval" => ["slow start", true];
+		yield "smoothed pursuit" => ["momentum", true];
+		yield "change after calibration" => ["unstable", false];
+		yield "spaced hits" => ["spaced", true];
+		yield "disconnected bursts" => ["separate", false];
 		yield "one way" => ["one way", true];
 		foreach(["immediate", "one tick", "delayed", "variable", "steady", "missing", "high ping", "grouped", "switch", "gap", "one window"] as $case){
 			yield $case => [$case, $case === "immediate" || $case === "one tick"];
@@ -39,10 +43,16 @@ final class AimResponseTest extends TestCase{
 		$latency->getTransactions()->recordActor(7, $point);
 		$check = new AimAssistCheck();
 		$yaw = 2.4;
+		$turn = 0.0;
+		$interval = match($case){
+			"spaced" => 12,
+			"separate" => 17,
+			default => 5
+		};
 		$errors = [];
 		$reports = 0;
 		$bursts = $case === "bursts" || $case === "noisy bursts";
-		$duration = $bursts || $case === "slow start" ? 75 : 50;
+		$duration = $interval > 5 ? 72 : ($bursts || $case === "slow start" ? 75 : 50);
 		for($tick = 0; $tick <= $duration; ++$tick){
 			$time = 4_000_000_000 + $tick * 50_000_000;
 			if($tick % 10 === 0 && $case !== "missing"){
@@ -71,16 +81,30 @@ final class AimResponseTest extends TestCase{
 			if($case === "one window" && $tick > 25){
 				$gain = 0.8;
 			}
-			$yaw += $case === "steady" ? 0.15 : round(($errors[$tick - $delay] ?? 0.0) * $gain / 0.15) * 0.15;
+			$desired = ($errors[$tick - $delay] ?? 0.0) * $gain;
+			if($case === "momentum" || $case === "unstable"){
+				$desired += ($case === "unstable" && $tick % 20 >= 10 ? 0.15 : 0.56) * $turn;
+			}
+			$turn = $case === "steady" ? 0.15 : round($desired / 0.15) * 0.15;
+			$yaw += $turn;
 			if(($case === "grouped" && $tick % 5 === 2) || ($bursts && $tick % 13 === 7)){
 				$time -= 49_000_000;
 			}
 			$sequence = $case === "gap" && $tick >= 26 ? $tick + 1 : $tick;
 			$check->recordInput($sequence, Input::MODE_MOUSE_KEYBOARD, $yaw < 0 ? $yaw + 360 : $yaw, 6, $eye, $time, $latency);
-			if($tick % 5 === 0){
+			if($tick % $interval === 0){
+				if($case === "momentum" && $tick === 5){
+					self::assertSame("", $check->takeResponseTrace());
+				}elseif($case === "momentum" && $tick === 10){
+					self::assertStringContainsString(" 6/", $check->takeResponseTrace());
+					self::assertSame("", $check->takeResponseTrace());
+				}
 				$actor = $case === "switch" && $tick === 25 ? new Actor(8, $target->size, 0) : $target;
 				if($check->recordAttack($actor, $case === "missing" ? null : $point, $time)){
 					self::assertStringContainsString("repeated aim response", $check->getMeasurement());
+					if($case === "momentum"){
+						self::assertStringContainsString("momentum", $check->getMeasurement());
+					}
 					++$reports;
 				}
 			}

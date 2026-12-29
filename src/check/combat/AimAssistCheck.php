@@ -110,6 +110,10 @@ final class AimAssistCheck{
 			$this->offGridTurns, $this->matchedHits, $this->attacks, $this->confirmedHits, $this->horizontal->getHits(), $this->centre->getHits(), $this->trackingAlerts);
 	}
 
+	public function takeResponseTrace() : string{
+		return $this->response?->takeTrace() ?? "";
+	}
+
 	public function getResponseReport() : string{
 		return $this->response?->getReport() ?? "waiting for confirmed target";
 	}
